@@ -747,7 +747,7 @@ function setup(ctx) {
     return { updated, failed };
   };
   const openManager = () => {
-    const modal = ctx.ui.showModal({ title: "Manage tag categories · v2.3.0", width: 650, maxHeight: 780, persistent: true });
+    const modal = ctx.ui.showModal({ title: "Manage tag categories · v2.4.0", width: 650, maxHeight: 780, persistent: true });
     modal.root.innerHTML = '<div class="stp-manager"><div class="stp-manager-copy">Create categories, arrange the categories in card order, and rename tags. Tags are alphabetized inside each category. A tag color overrides its category color. Category names stay in this manager; the tag list and character cards show only tags with dividers between groups.</div><div class="stp-category-tools"><input class="stp-category-input" type="text" maxlength="64" placeholder="New category name…"><input class="stp-divider-input" type="text" maxlength="8" aria-label="Divider between tag groups" placeholder="Group divider, e.g. ♡"><button type="button" class="stp-add-button" data-action="add-category" disabled>Add category</button></div><div class="stp-manager-list"></div><div class="stp-manager-progress" aria-live="polite"></div><div class="stp-manager-actions"><button type="button" class="stp-delete-all" data-action="delete-all">Delete all tags</button><button type="button" data-action="restore-backup">Restore previous layout</button><button type="button" data-action="cancel">Cancel</button><button type="button" class="stp-save" data-action="save">Save &amp; apply</button></div></div>';
     const list = modal.root.querySelector(".stp-manager-list");
     const status = modal.root.querySelector(".stp-manager-progress");
@@ -1235,9 +1235,9 @@ function setup(ctx) {
     const addNativeTag = async (id, tag) => {
       ensure(id); if (assignedTags(input).some(value => folded(value) === folded(tag))) return;
       const button = input.nextElementSibling;
-      setReactInputValue(input, tag); await waitSuggestion(0); ensure(id);
+      setReactInputValue(input, tag); pickers.get(input)?.close(); await waitSuggestion(0); ensure(id);
       if (!(button instanceof HTMLButtonElement) || button.disabled) throw new Error('The native Add tag button is unavailable.');
-      button.click(); await waitSavedTag(id, tag, true); await waitSuggestion(0);
+      button.click(); pickers.get(input)?.close(); await waitSavedTag(id, tag, true); await waitSuggestion(0);
     };
     const clearCardTags = async () => {
       if (busy) return; const id = currentEditorCharacter(); if (!id) return;
@@ -1265,10 +1265,12 @@ function setup(ctx) {
       if (!categories.some(category => !isMainSuggestionCategory(category))) { status.textContent = 'Create a category other than Main in Manage tags first.'; return; }
       const modal = ctx.ui.showModal({ title: 'Suggest character tags', width: 600, maxHeight: 760, persistent: true });
       activeModal = modal;
-      modal.root.innerHTML = '<div class="stp-suggestion-dialog"><div class="stp-suggestion-copy">Creates new tags from the full card, all greetings, scenario, prompts, and creator notes. Relation means the character\'s relationship to you. Edit tag names or categories, then select and apply.</div><label class="stp-model-label">Model connection<select class="stp-suggestion-connection"><option value="">Current/default connection</option></select></label><div class="stp-suggestion-actions"><button type="button" data-analyze>Suggest tags</button><button type="button" data-close>Close</button></div><div class="stp-analysis-status" role="status"></div><div class="stp-suggestion-results"></div><div class="stp-edit-status" role="status"></div><div class="stp-suggestion-actions"><button type="button" data-select-all disabled>Select all</button><button type="button" data-select-none disabled>Select none</button><button type="button" data-apply disabled>Apply selected</button></div></div>';
-      const connection = modal.root.querySelector('select'), analyze = modal.root.querySelector('[data-analyze]'), progress = modal.root.querySelector('.stp-analysis-status'), results = modal.root.querySelector('.stp-suggestion-results');
+      modal.root.innerHTML = '<div class="stp-suggestion-dialog"><div class="stp-suggestion-copy">Creates new tags from the full card, all greetings, scenario, prompts, and creator notes. Relation means the character\'s relationship to you. Edit tag names or categories, then select and apply.</div><label class="stp-model-label">Suggest for<select class="stp-suggestion-scope" aria-label="Suggestion category"><option value="">All categories</option></select></label><label class="stp-model-label">Model connection<select class="stp-suggestion-connection"><option value="">Current/default connection</option></select></label><div class="stp-suggestion-actions"><button type="button" data-analyze>Suggest tags</button><button type="button" data-close>Close</button></div><div class="stp-analysis-status" role="status"></div><div class="stp-suggestion-results"></div><div class="stp-edit-status" role="status"></div><div class="stp-suggestion-actions"><button type="button" data-select-all disabled>Select all</button><button type="button" data-select-none disabled>Select none</button><button type="button" data-apply disabled>Apply selected</button></div></div>';
+      const connection = modal.root.querySelector('.stp-suggestion-connection'), scope = modal.root.querySelector('.stp-suggestion-scope'), analyze = modal.root.querySelector('[data-analyze]'), progress = modal.root.querySelector('.stp-analysis-status'), results = modal.root.querySelector('.stp-suggestion-results');
       const apply = modal.root.querySelector('[data-apply]'), all = modal.root.querySelector('[data-select-all]'), none = modal.root.querySelector('[data-select-none]');
       const selected = new Set; let suggestions = [], running = false, closed = false, request = null;
+      for (const category of categories.filter(category => !isMainSuggestionCategory(category))) { const option = document.createElement('option'); option.value = category.id; option.textContent = category.name; scope.append(option); }
+      progress.textContent = 'Choose a category, then click Suggest tags.';
       try { const saved = localStorage.getItem(localKey('suggestionConnection')) || ''; if (saved) { const option = document.createElement('option'); option.value = saved; option.textContent = 'Saved model connection'; connection.append(option); connection.value = saved; } } catch {}
       const refreshSelection = () => {
         let error = '';
@@ -1310,7 +1312,7 @@ function setup(ctx) {
         if ([...connection.options].some(option => option.value === preferred)) connection.value = preferred;
       }).catch(error => { if (!closed) progress.textContent = error.message; });
       const run = async () => {
-        if (running) return; running = true; analyze.disabled = connection.disabled = true; selected.clear(); suggestions = []; draw();
+        if (running) return; running = true; analyze.disabled = connection.disabled = scope.disabled = true; selected.clear(); suggestions = []; draw();
         progress.textContent = 'Reading card and suggesting tags...';
         try {
           ensure(id);
@@ -1319,21 +1321,22 @@ function setup(ctx) {
           const delay = Math.max(0, 2300 - (Date.now() - lastEditorEdit)); if (delay) await waitSuggestion(delay);
           ensure(id); if (closed) return;
           try { localStorage.setItem(localKey('suggestionConnection'), connection.value); } catch {}
-          request = suggestionRequest('suggest', { characterId: id, connectionId: connection.value, categories: categories.map(category => ({ id: category.id, name: category.name, tags: [...category.tags] })) });
+          request = suggestionRequest('suggest', { characterId: id, categoryId: scope.value, connectionId: connection.value, categories: categories.map(category => ({ id: category.id, name: category.name, tags: [...category.tags] })) });
           const response = await request; ensure(id); if (closed) return;
           if (response.characterId !== id) throw new Error('Suggestions belong to another character.');
           const assigned = new Set(assignedTags(input).map(folded));
-          suggestions = response.suggestions.filter(item => !assigned.has(folded(item.tag)) && categories.some(category => category.id === item.categoryId && !isMainSuggestionCategory(category)));
+          suggestions = response.suggestions.filter(item => !assigned.has(folded(item.tag)) && categories.some(category => category.id === item.categoryId && !isMainSuggestionCategory(category)) && (!scope.value || item.categoryId === scope.value));
           progress.textContent = suggestions.length ? 'Select one or more tags. Nothing is applied until you click Apply selected.' : 'No additional supported tags found.';
         } catch (error) { if (!closed) progress.textContent = error.message; }
-        finally { running = false; if (!closed) { analyze.disabled = connection.disabled = false; draw(); } }
+        finally { running = false; if (!closed) { analyze.disabled = connection.disabled = scope.disabled = false; draw(); } }
       };
+      scope.addEventListener('change', () => { if (!running) { suggestions = []; selected.clear(); draw(); progress.textContent = 'Click Suggest tags for ' + (scope.options[scope.selectedIndex]?.textContent || 'the selected category') + '.'; } });
       analyze.addEventListener('click', () => void run());
       all.addEventListener('click', () => { suggestions.forEach((_, index) => selected.add(index)); refreshSelection(); });
       none.addEventListener('click', () => { selected.clear(); refreshSelection(); });
       apply.addEventListener('click', () => void (async () => {
         if (running || !selected.size) return;
-        running = true; busy = true; suggest.disabled = clear.disabled = analyze.disabled = connection.disabled = true; refreshSelection();
+        running = true; busy = true; suggest.disabled = clear.disabled = analyze.disabled = connection.disabled = scope.disabled = true; refreshSelection();
         let applied = 0;
         try {
           ensure(id);
@@ -1353,11 +1356,10 @@ function setup(ctx) {
           await Promise.all([loadTags(true), loadCharacters(true)]); ensure(id); selected.clear(); suggestions = suggestions.filter(item => !selectedRows.includes(item));
           progress.textContent = 'Applied ' + applied + ' tag(s).'; status.textContent = 'Tags updated.'; rerender();
         } catch (error) { if (!closed) progress.textContent = error.message + (applied ? ' ' + applied + ' tag(s) already applied.' : ''); }
-        finally { running = false; busy = false; if (!destroyed) suggest.disabled = clear.disabled = false; if (!closed) { analyze.disabled = connection.disabled = false; draw(); } }
+        finally { running = false; busy = false; if (!destroyed) suggest.disabled = clear.disabled = false; if (!closed) { analyze.disabled = connection.disabled = scope.disabled = false; draw(); } }
       })());
       modal.root.querySelector('[data-close]').addEventListener('click', () => modal.dismiss());
       modal.onDismiss?.(() => { closed = true; request?.cancel?.(); connectionsRequest.cancel?.(); activeModal = null; });
-      void run();
     };
     suggest.addEventListener('click', () => void openSuggestions().catch(error => { status.textContent = error.message; }));
     clear.addEventListener('click', () => void clearCardTags());
@@ -1730,7 +1732,7 @@ function setup(ctx) {
     input.addEventListener("input", onInput);
     input.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("pointerdown", onDocumentPointer, true);
-    const controller = { input, wrapper, render, destroy() {
+    const controller = { input, wrapper, render, close() { setOpen(false); }, destroy() {
       if (destroyed)
         return;
       destroyed = true;

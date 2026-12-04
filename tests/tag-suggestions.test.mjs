@@ -6,7 +6,7 @@ import {setImmediate as tick} from 'node:timers/promises';
 import {parseHTML} from 'linkedom';
 const backend=readFileSync(new URL('../backend.js',import.meta.url),'utf8');
 const frontend=readFileSync(new URL('../frontend.js',import.meta.url),'utf8');
-const model=runInNewContext(backend+'\n({tagCardEvidence,tagAnalysisMessages,parseTagSuggestions,registerTagSuggestions})',{AbortController,setTimeout,clearTimeout});
+const model=runInNewContext(backend+'\n({tagCardEvidence,tagAnalysisMessages,parseTagSuggestions,registerTagSuggestions,tagGenerationCategories})',{AbortController,setTimeout,clearTimeout});
 const categories=[{id:'main',name:'Main',tags:['OC']},{id:'relation',name:'Relation',tags:['Ex-Friend']},{id:'genre',name:'Genre',tags:['Angst']},{id:'tropes',name:'Story Tropes',tags:[]}];
 const suggestions=[{tag:'Angst',categoryId:'genre',reason:'Conflict in the scenario.'},{tag:'Found Family',categoryId:'tropes',reason:'The alternate greeting describes a chosen family.'}];
 
@@ -29,11 +29,11 @@ async function harness({hold=false,failSettings=false,holdConnections=false,outp
  Object.defineProperty(window.HTMLSelectElement.prototype,'options',{get(){return [...this.querySelectorAll('option')];},configurable:true});
  let editorId='a',frontendHandler,backendHandler,release,releaseConnections,generateCalls=0;
  const cards={a:{id:'a',name:'Same name',tags:['Ex-Friend'],description:'Card A',scenario:'Conflict',alternate_greetings:['Chosen family'],creator_notes:'Notes A'},b:{id:'b',name:'Same name',tags:[],creator_notes:'Notes B'}};
- const settings=new Map([['tags:categories',structuredClone(categories)],['tags:order',['Ex-Friend','Angst']]]),messages=[],modalHandles=[];
+ const settings=new Map([['tags:categories',structuredClone(categories)],['tags:order',['Ex-Friend','Angst']]]),messages=[],modalHandles=[],modelRequests=[];
  const input=document.querySelector('input'),list=document.querySelector('#tag-list'),addRow=document.querySelector('#add-row');
  const chips=()=>{for(const chip of list.querySelectorAll('.native-chip'))chip.remove();for(const tag of cards[editorId].tags){const chip=document.createElement('span');chip.className='native-chip';chip.append(document.createTextNode(tag));const remove=document.createElement('button');remove.type='button';remove.onclick=()=>{cards[editorId].tags=cards[editorId].tags.filter(t=>t!==tag);chips();};chip.append(remove);list.insertBefore(chip,addRow);}};chips();
  input.nextElementSibling.onclick=()=>{const value=input.value.trim();if(value&&!cards[editorId].tags.includes(value))cards[editorId].tags.push(value);input.value='';chips();};
- const api={onFrontendMessage(fn){backendHandler=fn;},sendToFrontend(message,user,session){messages.push({message,user,session});frontendHandler?.(message);},characters:{get:async(id,user)=>user==='user'?structuredClone(cards[id]):null},connections:{list:async()=>{if(holdConnections)await new Promise(resolve=>{releaseConnections=resolve;});return [{id:'model',name:'My model',model:'test',api_key:'never-return'}];},get:async id=>id==='model'?{id}:null},generate:{quiet:async request=>{generateCalls++;if(hold)await new Promise(resolve=>{release=resolve;});assert.equal(request.userId,'user');assert.equal(request.reasoning.source,'off');assert.equal(request.parameters.max_tokens,2000);return {content:JSON.stringify({suggestions:outputSuggestions})};}}};
+ const api={onFrontendMessage(fn){backendHandler=fn;},sendToFrontend(message,user,session){messages.push({message,user,session});frontendHandler?.(message);},characters:{get:async(id,user)=>user==='user'?structuredClone(cards[id]):null},connections:{list:async()=>{if(holdConnections)await new Promise(resolve=>{releaseConnections=resolve;});return [{id:'model',name:'My model',model:'test',api_key:'never-return'}];},get:async id=>id==='model'?{id}:null},generate:{quiet:async request=>{generateCalls++;modelRequests.push(request);if(hold)await new Promise(resolve=>{release=resolve;});assert.equal(request.userId,'user');assert.equal(request.reasoning.source,'off');assert.equal(request.parameters.max_tokens,2000);return {content:JSON.stringify({suggestions:outputSuggestions})};}}};
  model.registerTagSuggestions(api);
  const ctx={dom:{addStyle:()=>()=>{},inject(target,html,position){const wrapper=document.createElement('div');wrapper.dataset.spindleExt='shared_tag_picker';wrapper.innerHTML=html;target.insertAdjacentElement(position,wrapper);return wrapper;},uninject:e=>e.remove()},ui:{characterEditor:{getState:()=>({open:true,characterId:editorId})},showModal(){const root=document.createElement('div');document.body.append(root);const handlers=[];const modal={root,onDismiss:fn=>handlers.push(fn),dismiss(){root.remove();handlers.forEach(fn=>fn());}};modalHandles.push(modal);return modal;}},settings:{get:async key=>settings.get(key),set:async(key,value)=>{if(failSettings)throw Error('offline');settings.set(key,structuredClone(value));}},events:{on:()=>()=>{}},onBackendMessage(fn){frontendHandler=fn;return()=>{};},sendToBackend:message=>backendHandler(message,'user','session-a')};
  const context={document,window,console,ctx,URL,queueMicrotask,setTimeout,clearTimeout,Event:window.Event,Node:window.Node,HTMLElement:window.HTMLElement,HTMLDivElement:window.HTMLDivElement,HTMLButtonElement:window.HTMLButtonElement,HTMLInputElement:window.HTMLInputElement,CustomEvent:window.CustomEvent,localStorage:{getItem:()=>null,setItem(){}},MutationObserver:class{observe(){}disconnect(){}},fetch:async path=>{let value;if(path==='/api/v1/characters/tags'){const counts=new Map();for(const card of Object.values(cards))for(const tag of card.tags)counts.set(tag,(counts.get(tag)||0)+1);value=[...counts].map(([tag,count])=>({tag,count}));}else if(path.startsWith('/api/v1/characters?'))value={data:Object.values(cards),total:2};else value=structuredClone(cards[path.split('/').at(-1)]);return {ok:true,json:async()=>value};}};
@@ -41,16 +41,16 @@ async function harness({hold=false,failSettings=false,holdConnections=false,outp
  const until=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(resolve=>setTimeout(resolve,1));}throw Error('UI did not settle: '+document.querySelector('.stp-analysis-status')?.textContent);};
  await until(()=>document.querySelector('.stp-suggest-tags'));
  const click=element=>{assert.ok(element);element.dispatchEvent(new window.Event('click',{bubbles:true}));};
- return{document,cards,settings,messages,click,until,destroy,generateCalls:()=>generateCalls,release:()=>release?.(),switchCard(){editorId='b';chips();},close(){releaseConnections?.();modalHandles.forEach(m=>m.dismiss());destroy();}};
+ return{document,cards,settings,messages,modelRequests,click,until,destroy,async open(categoryId=''){click(document.querySelector('.stp-suggest-tags'));await until(()=>document.querySelector('[data-analyze]'));const scope=document.querySelector('.stp-suggestion-scope');scope.value=categoryId;click(document.querySelector('[data-analyze]'));},generateCalls:()=>generateCalls,release:()=>release?.(),switchCard(){editorId='b';chips();},close(){releaseConnections?.();modalHandles.forEach(m=>m.dismiss());destroy();}};
 }
 
 test('suggestions are reviewable, multi-select applies only chosen tags and updates category storage',async()=>{
  const h=await harness();try{
- h.click(h.document.querySelector('.stp-suggest-tags'));await h.until(()=>h.document.querySelectorAll('.stp-suggestion-row').length===2);
+ await h.open();await h.until(()=>h.document.querySelectorAll('.stp-suggestion-row').length===2);
  assert.deepEqual(h.cards.a.tags,['Ex-Friend']);assert.equal(h.generateCalls(),1);
  for(const input of h.document.querySelectorAll('.stp-suggestion-row input[type=checkbox]')){input.checked=true;input.dispatchEvent(new input.ownerDocument.defaultView.Event('change',{bubbles:true}));}
  h.click(h.document.querySelector('[data-apply]'));await h.until(()=>h.document.querySelector('.stp-analysis-status').textContent.includes('Applied 2'));
- assert.deepEqual(h.cards.a.tags,['Ex-Friend','Angst','Found Family']);assert.deepEqual(h.cards.b.tags,[]);
+ assert.deepEqual(h.cards.a.tags,['Ex-Friend','Angst','Found Family']);assert.equal(h.document.querySelector('.stp-popup').dataset.open,'false');assert.deepEqual(h.cards.b.tags,[]);
  assert.ok(h.settings.get('tags:categories').find(c=>c.id==='tropes').tags.includes('Found Family'));
  assert.ok(h.messages.every(m=>m.user==='user'&&m.session.frontendSessionId==='session-a'));
  assert.equal(JSON.stringify(h.messages).includes('never-return'),false);
@@ -60,10 +60,10 @@ test('clear tags removes only this card tags and retains shared categories',asyn
  const h=await harness();try{h.cards.b.tags=['Angst'];h.click(h.document.querySelector('.stp-clear-card-tags'));await h.until(()=>h.document.querySelector('.stp-suggestion-status').textContent==='Card tags cleared.');assert.deepEqual(h.cards.a.tags,[]);assert.deepEqual(h.cards.b.tags,['Angst']);assert.ok(h.settings.get('tags:categories').find(c=>c.id==='relation').tags.includes('Ex-Friend'));}finally{h.close();}
 });
 test('a card switch during analysis cannot apply tags to a same-name character',async()=>{
- const h=await harness({hold:true});try{h.click(h.document.querySelector('.stp-suggest-tags'));await h.until(()=>h.generateCalls()===1);h.switchCard();h.release();await h.until(()=>h.document.querySelector('.stp-analysis-status').textContent.includes('editor changed'));assert.deepEqual(h.cards.a.tags,['Ex-Friend']);assert.deepEqual(h.cards.b.tags,[]);assert.equal(h.document.querySelectorAll('.stp-suggestion-row').length,0);}finally{h.close();}
+ const h=await harness({hold:true});try{await h.open();await h.until(()=>h.generateCalls()===1);h.switchCard();h.release();await h.until(()=>h.document.querySelector('.stp-analysis-status').textContent.includes('editor changed'));assert.deepEqual(h.cards.a.tags,['Ex-Friend']);assert.deepEqual(h.cards.b.tags,[]);assert.equal(h.document.querySelectorAll('.stp-suggestion-row').length,0);}finally{h.close();}
 });
 test('failed category saves prevent native card tag assignment',async()=>{
- const h=await harness({failSettings:true});try{h.click(h.document.querySelector('.stp-suggest-tags'));await h.until(()=>h.document.querySelectorAll('.stp-suggestion-row').length===2);h.click(h.document.querySelector('[data-select-all]'));h.click(h.document.querySelector('[data-apply]'));await h.until(()=>h.document.querySelector('.stp-analysis-status').textContent.includes('Could not save tag categories'));assert.deepEqual(h.cards.a.tags,['Ex-Friend']);}finally{h.close();}
+ const h=await harness({failSettings:true});try{await h.open();await h.until(()=>h.document.querySelectorAll('.stp-suggestion-row').length===2);h.click(h.document.querySelector('[data-select-all]'));h.click(h.document.querySelector('[data-apply]'));await h.until(()=>h.document.querySelector('.stp-analysis-status').textContent.includes('Could not save tag categories'));assert.deepEqual(h.cards.a.tags,['Ex-Friend']);}finally{h.close();}
 });
 
 
@@ -92,7 +92,7 @@ test('Relation categories specify character-to-user direction and exclude NPC re
 
 test('edited suggestion names and categories are applied without creating the original label',async()=>{
  const h=await harness();try{
- h.click(h.document.querySelector('.stp-suggest-tags'));await h.until(()=>h.document.querySelectorAll('.stp-edit-tag').length===2);
+ await h.open();await h.until(()=>h.document.querySelectorAll('.stp-edit-tag').length===2);
  const name=[...h.document.querySelectorAll('.stp-edit-tag')].find(field=>field.value==='Found Family');
  name.value='Chosen Family';name.dispatchEvent(new h.document.defaultView.Event('input',{bubbles:true}));
  const category=name.closest('.stp-suggestion-row').querySelector('select');category.value='genre';category.dispatchEvent(new h.document.defaultView.Event('change',{bubbles:true}));
@@ -106,7 +106,7 @@ test('edited suggestion names and categories are applied without creating the or
 
 test('empty editable labels block applying until corrected',async()=>{
  const h=await harness();try{
- h.click(h.document.querySelector('.stp-suggest-tags'));await h.until(()=>h.document.querySelector('.stp-edit-tag'));
+ await h.open();await h.until(()=>h.document.querySelector('.stp-edit-tag'));
  const name=h.document.querySelector('.stp-edit-tag');name.value='';name.dispatchEvent(new h.document.defaultView.Event('input',{bubbles:true}));
  assert.equal(h.document.querySelector('[data-apply]').disabled,true);assert.match(h.document.querySelector('.stp-edit-status').textContent,/Enter a tag name/);
  name.value='New Label';name.dispatchEvent(new h.document.defaultView.Event('input',{bubbles:true}));assert.equal(h.document.querySelector('[data-apply]').disabled,false);
@@ -115,7 +115,7 @@ test('empty editable labels block applying until corrected',async()=>{
 
 test('tag analysis starts before a slow connection list finishes loading',async()=>{
  const h=await harness({holdConnections:true});try{
- h.click(h.document.querySelector('.stp-suggest-tags'));await h.until(()=>h.generateCalls()===1);await h.until(()=>h.document.querySelectorAll('.stp-edit-tag').length===2);
+ await h.open();await h.until(()=>h.generateCalls()===1);await h.until(()=>h.document.querySelectorAll('.stp-edit-tag').length===2);
  assert.deepEqual(h.cards.a.tags,['Ex-Friend']);
  }finally{h.close();}
 });
@@ -156,10 +156,31 @@ test('tags are alphabetized within their categories without changing category or
 
 test('suggestion rows are alphabetical, omit Main, and re-sort an edited name',async()=>{
  const h=await harness({outputSuggestions:[{tag:'Zebra',categoryId:'genre'},{tag:'alpha',categoryId:'genre'},{tag:'Birch',categoryId:'genre'},{tag:'Unused',categoryId:'main'}]});try{
- h.click(h.document.querySelector('.stp-suggest-tags'));await h.until(()=>h.document.querySelectorAll('.stp-edit-tag').length===3);
+ await h.open();await h.until(()=>h.document.querySelectorAll('.stp-edit-tag').length===3);
  assert.deepEqual([...h.document.querySelectorAll('.stp-edit-tag')].map(e=>e.value),['alpha','Birch','Zebra']);
  assert.ok(![...h.document.querySelector('.stp-edit-category').options].some(o=>o.value==='main'));
  const name=[...h.document.querySelectorAll('.stp-edit-tag')].find(e=>e.value==='Zebra');name.value='Aardvark';name.dispatchEvent(new h.document.defaultView.Event('input',{bubbles:true}));name.dispatchEvent(new h.document.defaultView.Event('change',{bubbles:true}));
  assert.deepEqual([...h.document.querySelectorAll('.stp-edit-tag')].map(e=>e.value),['Aardvark','alpha','Birch']);
+ }finally{h.close();}
+});
+
+
+test('only the chosen category is sent to the model and suggestions outside it are discarded',async()=>{
+ const h=await harness();try{
+ await h.open('genre');await h.until(()=>h.document.querySelector('.stp-edit-tag'));
+ const payload=JSON.parse(h.modelRequests[0].messages[1].content);assert.deepEqual(payload.categories.map(c=>c.id),['genre']);
+ assert.deepEqual([...h.document.querySelectorAll('.stp-edit-tag')].map(e=>e.value),['Angst']);
+ h.click(h.document.querySelector('[data-select-all]'));h.click(h.document.querySelector('[data-apply]'));await h.until(()=>h.document.querySelector('.stp-analysis-status').textContent.includes('Applied 1'));
+ assert.deepEqual(h.cards.a.tags,['Ex-Friend','Angst']);
+ }finally{h.close();}
+});
+
+test('the category selector offers All and non-Main categories without running analysis on open',async()=>{
+ const h=await harness();try{
+ h.click(h.document.querySelector('.stp-suggest-tags'));await h.until(()=>h.document.querySelector('.stp-suggestion-scope'));
+ const scope=h.document.querySelector('.stp-suggestion-scope');assert.equal(scope.value,'');
+ assert.ok([...scope.options].some(o=>o.value==='genre'));assert.ok(![...scope.options].some(o=>o.value==='main'));
+ assert.equal(h.generateCalls(),0);
+ assert.throws(()=>model.tagGenerationCategories(categories,'main'),/unavailable/);assert.throws(()=>model.tagGenerationCategories(categories,'deleted'),/unavailable/);
  }finally{h.close();}
 });

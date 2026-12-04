@@ -70,6 +70,14 @@ Version 2.0.8 shows creator notes as plain text in character grid/list previews.
 
 
 
+## 2.4.0 - Suggest tags for one category
+
+The suggestion dialog now has a **Suggest for** selector: choose **All categories** or a specific category such as Relation, Genre, Character Type, Story Tropes, or Warnings. Main remains excluded. Click **Suggest tags** inside the dialog to start; opening the dialog no longer starts an all-category generation before you can choose.
+
+A single-category request reads the entire card and all greetings, but sends only that category's definition to the model. Results outside the selected category are discarded. You can still edit the suggested names/categories before applying, and existing tags in other categories stay assigned. Changing the category selector clears the previous review results so the next generation matches your selection.
+
+Update from GitHub and reload Lumiverse. Existing tags, categories, colors, and card data are retained.
+
 ## 2.3.0 - Skip Main suggestions and alphabetize category tags
 
 **Main is excluded from AI suggestions**, including the prompt, returned results, and the suggestion category selector. Existing Main tags and the Main category remain available for manual organization. A generated label that already belongs to Main cannot slip into another suggested category.
@@ -98,7 +106,7 @@ Update from GitHub, reload, and generate a fresh set of suggestions. Model class
 
 
 
-Open a saved character's editor and find **Suggest tags** beside the existing **Add tag** controls. Clicking it opens a review dialog and analyzes the complete saved card using your Lumiverse model connection. It includes description, personality, scenario, first greeting, every alternate greeting, example dialogue, system prompt, post-history instructions, and creator notes. Pending editor field saves are allowed to settle before analysis. No card fields are truncated by the extension.
+Open a saved character's editor and find **Suggest tags** beside the existing **Add tag** controls. Clicking it opens a review dialog. Choose All categories or a specific category under Suggest for, then click Suggest tags to analyze the complete saved card using your Lumiverse model connection. It includes description, personality, scenario, first greeting, every alternate greeting, example dialogue, system prompt, post-history instructions, and creator notes. Pending editor field saves are allowed to settle before analysis. No card fields are truncated by the extension.
 
 
 

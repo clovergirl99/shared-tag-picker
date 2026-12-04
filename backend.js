@@ -16,6 +16,13 @@ function tagCardEvidence(card) {
   evidence.alternate_greetings = Array.isArray(card.alternate_greetings) ? card.alternate_greetings.filter(value => typeof value === 'string') : [];
   return evidence;
 }
+function tagGenerationCategories(categories, categoryId) {
+  const eligible = categories.filter(category => !isMainTagCategory(category));
+  if (!categoryId) return eligible;
+  const selected = eligible.find(category => category.id === categoryId);
+  if (!selected) throw new Error('That suggestion category is unavailable. Choose another category; Main is excluded.');
+  return [selected];
+}
 function tagCategoryDefinition(category) {
   const name = category.name.toLowerCase().replace(/[^a-z]/g, '');
   if (['relation', 'relations', 'relationship', 'relationships'].includes(name)) return 'ONLY {{char}}\'s relationship TO {{user}} (the reader/player addressed by the card). Tag {{char}}\'s role: Brother, Best Friend, Partner, Father, Ex-Friend, etc. Never tag {{char}}\'s relationship to an NPC, or an NPC\'s relationship to {{user}}, or {{user}}\'s role toward {{char}}. If {{char}} is the daughter and {{user}} is her father, use Daughter, NOT Father. A brother mentioned elsewhere does not establish Brother. If no relationship to {{user}} is supported, suggest no Relation tag.';
@@ -80,12 +87,14 @@ function registerTagSuggestions(api) {
         const card = await api.characters.get(request.characterId, userId);
         if (!card || card.id !== request.characterId) throw new Error('That character card is unavailable.');
         const categories = tagCategories(request.categories);
+        const categoryId = typeof request.categoryId === 'string' ? request.categoryId : '';
+        const generationCategories = tagGenerationCategories(categories, categoryId);
         const connectionId = typeof request.connectionId === 'string' ? request.connectionId : '';
         if (connectionId && !await api.connections.get(connectionId, userId)) throw new Error('That model connection is unavailable.');
         const result = await api.generate.quiet({ type: 'quiet', userId, connection_id: connectionId || undefined,
-          messages: tagAnalysisMessages(card, categories), parameters: { max_tokens: 2000, temperature: 0.25 }, reasoning: { source: 'off' }, signal: controller.signal });
+          messages: tagAnalysisMessages(card, generationCategories), parameters: { max_tokens: 2000, temperature: 0.25 }, reasoning: { source: 'off' }, signal: controller.signal });
         if (controller.signal.aborted) return;
-        const suggestions = parseTagSuggestions(result?.content, categories);
+        const suggestions = parseTagSuggestions(result?.content, categories).filter(item => !categoryId || item.categoryId === categoryId);
         send({ ok: true, result: { characterId: card.id, suggestions } });
       } catch (error) {
         send({ ok: false, error: controller.signal.aborted ? 'Tag analysis was cancelled or timed out.' : String(error?.message || 'Could not suggest tags.') });

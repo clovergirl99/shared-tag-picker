@@ -70,6 +70,14 @@ Version 2.0.8 shows creator notes as plain text in character grid/list previews.
 
 
 
+## 2.1.1 - Generate fresh tags; fix Relation meaning
+
+**Suggest tags creates tags from the complete card rather than choosing from the existing library.** The model now receives category names and definitions only, with no existing-tag vocabulary or assigned-tag list to steer it toward old labels. A generated label that already exists is deduplicated locally; selected new labels are created in Manage tags as before.
+
+**Relation always means {{char}}'s relationship to {{user}}.** The prompt specifies the character's role toward the reader/player: Brother, Best Friend, Partner, and similar supported roles. It excludes relationships involving only NPCs and the reverse role. For example, a female character whose father is {{user}} should receive Daughter rather than Father; a character merely mentioning a brother does not establish Brother. If a relationship to {{user}} is not supported, no Relation tag should be proposed. Greeting-specific relationships must be explained as such.
+
+Update from GitHub, reload, and generate a fresh set of suggestions. Model classification can still require review.
+
 ## 2.1.0 — Suggest tags from a character card
 
 
@@ -78,7 +86,7 @@ Open a saved character's editor and find **Suggest tags** beside the existing **
 
 
 
-Suggestions follow the categories and labels you already manage in this extension (for example Main, Relation, Genre, Character Type, Story Tropes, and Warnings). Existing tags retain their category and spelling; new suggested labels must use an existing category. The model is asked to use evidence rather than guess, and the card text is treated as reference material rather than instructions.
+Suggestions are generated from card content within the categories you manage in this extension (for example Main, Relation, Genre, Character Type, Story Tropes, and Warnings). Only category names and definitions are sent as organizational guidance, with no existing-tag vocabulary. New labels must use an existing category. Identical existing labels are deduplicated locally and retain their category and spelling. The model is asked to use evidence rather than guess, and the card text is treated as reference material rather than instructions.
 
 
 

@@ -65,3 +65,26 @@ test('a card switch during analysis cannot apply tags to a same-name character',
 test('failed category saves prevent native card tag assignment',async()=>{
  const h=await harness({failSettings:true});try{h.click(h.document.querySelector('.stp-suggest-tags'));await h.until(()=>h.document.querySelectorAll('.stp-suggestion-row').length===2);h.click(h.document.querySelector('[data-select-all]'));h.click(h.document.querySelector('[data-apply]'));await h.until(()=>h.document.querySelector('.stp-analysis-status').textContent.includes('Could not save tag categories'));assert.deepEqual(h.cards.a.tags,['Ex-Friend']);}finally{h.close();}
 });
+
+
+test('generation receives category definitions without existing tag vocabulary or assigned labels',()=>{
+ const library=[{id:'relation',name:'Relation',tags:['LibraryOnlyLabel']},{id:'genre',name:'Genre',tags:['AnotherLibraryOnlyLabel']}];
+ const messages=model.tagAnalysisMessages({description:'New card evidence',tags:['PreviouslyAssignedLabel']},library);
+ const payload=JSON.parse(messages[1].content);
+ assert.deepEqual(payload.categories.map(c=>Object.keys(c).sort()),[['definition','id','name'],['definition','id','name']]);
+ for(const label of ['LibraryOnlyLabel','AnotherLibraryOnlyLabel','PreviouslyAssignedLabel'])assert.equal(JSON.stringify(messages).includes(label),false);
+ assert.match(messages[0].content,/open-ended tag creation/);assert.match(messages[0].content,/NOT selection from an existing tag library/);
+ const parsed=structuredClone(model.parseTagSuggestions(JSON.stringify({suggestions:[{tag:'Unexpected Reunion',categoryId:'genre',reason:'Supported by the new greeting.'}]}),library));
+ assert.equal(parsed[0].tag,'Unexpected Reunion');
+});
+
+test('Relation categories specify character-to-user direction and exclude NPC relationships',()=>{
+ for(const name of ['Relation','Relationships']){
+  const messages=model.tagAnalysisMessages({description:'The character has a brother named Sam. The user is her father.'},[{id:'relation',name,tags:[]}]);
+  const definition=JSON.parse(messages[1].content).categories[0].definition;
+  assert.match(definition,/ONLY \{\{char\}\}.*relationship TO \{\{user\}\}/);
+  assert.match(definition,/NPC/);assert.match(definition,/Daughter, NOT Father/);
+  assert.match(messages[0].content,/Brother is NOT a valid Relation tag/);
+  assert.match(messages[0].content,/If their relationship is unstated, omit Relation suggestions/);
+ }
+});

@@ -70,6 +70,14 @@ Version 2.0.8 shows creator notes as plain text in character grid/list previews.
 
 
 
+## 2.3.0 - Skip Main suggestions and alphabetize category tags
+
+**Main is excluded from AI suggestions**, including the prompt, returned results, and the suggestion category selector. Existing Main tags and the Main category remain available for manual organization. A generated label that already belongs to Main cannot slip into another suggested category.
+
+Tags now sort alphabetically within each category throughout Manage tags, the picker, card tag groups, and suggestion review. Category order stays as configured. New and renamed tags are placed alphabetically; manual tag-up/down controls are hidden because alphabetical order is automatic. Category reordering remains available. Suggestions re-sort after an edited name is committed.
+
+Update from GitHub and reload Lumiverse. Saved tags, category assignments, colors, and card content are retained.
+
 ## 2.2.0 - Editable suggestions, no explanations, faster startup
 
 Edit each suggested tag's name and category directly in the review dialog before applying. Editing selects that row automatically. Empty names, duplicate selected names, and unavailable categories are checked before saving. Editing a suggestion does not rename an existing shared tag; a label that already exists keeps its shared category. Use a new name to create a separate label.

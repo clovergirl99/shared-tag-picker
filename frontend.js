@@ -10,13 +10,15 @@ function characterIdFromActionScope(scope) {
 function folded(value) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
 }
+function compareTagNames(a, b) { return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }); }
+function isMainSuggestionCategory(category) { return String(category?.name || '').trim().toLocaleLowerCase() === 'main'; }
 function prepareEditedSuggestions(items, categories) {
   const seen = new Set;
   return items.map(item => {
     const tag = typeof item.tag === 'string' ? item.tag.trim() : '';
     if (!tag || tag.length > 128 || /[\r\n<>]/.test(tag)) throw new Error('Enter a tag name of 1–128 characters without HTML or line breaks.');
     const category = categories.find(category => category.id === item.categoryId);
-    if (!category) throw new Error('Choose an available category for each selected tag.');
+    if (!category || isMainSuggestionCategory(category)) throw new Error('Choose a category other than Main for each selected tag.');
     const existingCategory = categories.find(category => category.tags.some(value => folded(value) === folded(tag)));
     if (existingCategory && existingCategory.id !== category.id) throw new Error('“' + tag + '” already belongs to ' + existingCategory.name + '. Choose that category or give this suggestion a new name.');
     const canonical = existingCategory?.tags.find(value => folded(value) === folded(tag)) || tag;
@@ -79,7 +81,7 @@ function flattenCategories(categories) {
   const seen = new Set;
   const result = [];
   for (const category of categories) {
-    for (const rawTag of category.tags) {
+    for (const rawTag of [...category.tags].sort(compareTagNames)) {
       const tag = rawTag.trim();
       const key = folded(tag);
       if (!tag || seen.has(key))
@@ -152,6 +154,7 @@ function reconcileCategories(library, saved) {
     tagKeys.add(key);
     uncategorized.tags.push(item.tag);
   }
+  for (const category of result) category.tags.sort(compareTagNames);
   return result;
 }
 function mergeTagLibrary(tags, savedOrder) {
@@ -214,7 +217,7 @@ function groupTagsByCategory(tags, categories) {
     }
     buckets.get(category.id).push(item);
   }
-  return order.map((category) => ({ category, tags: buckets.get(category.id) ?? [] }));
+  return [...categories, ...order.filter(category => !categories.some(saved => saved.id === category.id))].filter(category => buckets.has(category.id)).map(category => ({ category, tags: (buckets.get(category.id) || []).sort((a,b) => compareTagNames(a.tag,b.tag)) }));
 }
 
 // src/frontend.ts
@@ -234,6 +237,9 @@ var ADD_TAG_PLACEHOLDERS = new Set([
   "添加標籤..."
 ]);
 var CSS = `
+  .stp-alpha-row .stp-drag,.stp-alpha-row .stp-move{display:none}.stp-manager-row.stp-alpha-row{grid-template-columns:minmax(0,1fr) auto auto minmax(90px,125px) auto}
+  @media(max-width:600px){.stp-manager-row.stp-alpha-row{grid-template-columns:minmax(70px,1fr) auto auto}.stp-manager-row.stp-alpha-row .stp-category-select,.stp-manager-row.stp-alpha-row>span:last-child{grid-column:1/-1}}
+
   .stp-suggestion-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:6px 0;font-size:11px}.stp-suggestion-tools button,.stp-suggestion-dialog button,.stp-suggestion-dialog select{font:inherit;border:1px solid var(--lumiverse-border);border-radius:6px;padding:5px 8px;background:var(--lumiverse-bg-elevated,var(--lumiverse-bg));color:var(--lumiverse-text);cursor:pointer}.stp-suggestion-tools button:hover,.stp-suggestion-dialog button:hover{border-color:var(--lumiverse-primary)}.stp-suggestion-tools button:disabled,.stp-suggestion-dialog button:disabled{opacity:.5;cursor:default}.stp-suggestion-status,.stp-analysis-status,.stp-suggestion-copy{color:var(--lumiverse-text-dim);font-size:11px;line-height:1.5}.stp-suggestion-dialog{display:flex;flex-direction:column;gap:10px;padding:12px;min-width:0;color:var(--lumiverse-text)}.stp-suggestion-actions{display:flex;flex-wrap:wrap;gap:6px}.stp-model-label{display:flex;flex-direction:column;gap:4px;font-size:12px}.stp-model-label select{max-width:100%;width:100%;min-width:0}.stp-suggestion-results{display:flex;flex-direction:column;gap:5px;max-height:52dvh;overflow:auto}.stp-suggestion-results h4{margin:8px 0 3px;font-size:12px;color:var(--lumiverse-primary)}.stp-suggestion-row{display:flex;align-items:flex-start;gap:9px;border:1px solid var(--lumiverse-border);border-radius:6px;padding:8px;cursor:pointer;background:var(--lumiverse-bg)}.stp-suggestion-row input[type=checkbox]{margin-top:3px;accent-color:var(--lumiverse-primary);flex:0 0 auto}.stp-suggestion-row span{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:anywhere}.stp-suggestion-row .stp-edit-tag,.stp-suggestion-row .stp-edit-category{width:100%;min-width:0;border:1px solid var(--lumiverse-border);border-radius:5px;background:var(--lumiverse-bg-elevated,var(--lumiverse-bg));color:var(--lumiverse-text);font:inherit;font-size:12px;padding:6px 8px}.stp-edit-status{font-size:11px;color:var(--lumiverse-danger,var(--lumiverse-text))}.stp-suggestion-row small{font-size:11px;line-height:1.4;color:var(--lumiverse-text-dim)}
 
   .stp-host{position:relative;flex:0 0 100%;width:100%;min-width:0;height:0;overflow:visible;z-index:10000}.stp-anchor{position:relative;display:block;width:100%;min-width:0;height:0;overflow:visible}
@@ -530,6 +536,7 @@ function setup(ctx) {
       ]);
   };
   const saveOrder = async (strict = false) => {
+    categories = categories.map(category => ({ ...category, tags: [...category.tags].sort(compareTagNames) })); tagOrder = flattenCategories(categories);
     if (!categorySnapshot || !sameCategoryLayout(categorySnapshot.categories, categories)) {
       if (categorySnapshot && !categoryHistory.some((snapshot) => sameCategoryLayout(snapshot.categories, categorySnapshot.categories)))
         categoryHistory.unshift(categorySnapshot);
@@ -740,8 +747,8 @@ function setup(ctx) {
     return { updated, failed };
   };
   const openManager = () => {
-    const modal = ctx.ui.showModal({ title: "Manage tag categories · v2.0.5", width: 650, maxHeight: 780, persistent: true });
-    modal.root.innerHTML = '<div class="stp-manager"><div class="stp-manager-copy">Create categories, arrange them in card order, and rename or arrange tags inside each category. A tag color overrides its category color. Category names stay in this manager; the tag list and character cards show only tags with dividers between groups.</div><div class="stp-category-tools"><input class="stp-category-input" type="text" maxlength="64" placeholder="New category name…"><input class="stp-divider-input" type="text" maxlength="8" aria-label="Divider between tag groups" placeholder="Group divider, e.g. ♡"><button type="button" class="stp-add-button" data-action="add-category" disabled>Add category</button></div><div class="stp-manager-list"></div><div class="stp-manager-progress" aria-live="polite"></div><div class="stp-manager-actions"><button type="button" class="stp-delete-all" data-action="delete-all">Delete all tags</button><button type="button" data-action="restore-backup">Restore previous layout</button><button type="button" data-action="cancel">Cancel</button><button type="button" class="stp-save" data-action="save">Save &amp; apply</button></div></div>';
+    const modal = ctx.ui.showModal({ title: "Manage tag categories · v2.3.0", width: 650, maxHeight: 780, persistent: true });
+    modal.root.innerHTML = '<div class="stp-manager"><div class="stp-manager-copy">Create categories, arrange the categories in card order, and rename tags. Tags are alphabetized inside each category. A tag color overrides its category color. Category names stay in this manager; the tag list and character cards show only tags with dividers between groups.</div><div class="stp-category-tools"><input class="stp-category-input" type="text" maxlength="64" placeholder="New category name…"><input class="stp-divider-input" type="text" maxlength="8" aria-label="Divider between tag groups" placeholder="Group divider, e.g. ♡"><button type="button" class="stp-add-button" data-action="add-category" disabled>Add category</button></div><div class="stp-manager-list"></div><div class="stp-manager-progress" aria-live="polite"></div><div class="stp-manager-actions"><button type="button" class="stp-delete-all" data-action="delete-all">Delete all tags</button><button type="button" data-action="restore-backup">Restore previous layout</button><button type="button" data-action="cancel">Cancel</button><button type="button" class="stp-save" data-action="save">Save &amp; apply</button></div></div>';
     const list = modal.root.querySelector(".stp-manager-list");
     const status = modal.root.querySelector(".stp-manager-progress");
     const categoryInput = modal.root.querySelector(".stp-category-input");
@@ -804,6 +811,7 @@ function setup(ctx) {
       return draft.length - 1;
     };
     const render = () => {
+      draft.forEach(category => category.tags.sort(compareTagNames));
       list.replaceChildren();
       draft.forEach((category, categoryIndex) => {
         const card = document.createElement("section");
@@ -890,7 +898,7 @@ function setup(ctx) {
         const tagList = card.querySelector(".stp-category-tag-list");
         category.tags.forEach((tag, tagIndex) => {
           const row = document.createElement("div");
-          row.className = "stp-manager-row";
+          row.className = "stp-manager-row stp-alpha-row";
           row.innerHTML = '<span class="stp-drag" aria-hidden="true">☷</span><input class="stp-row-name" type="text" maxlength="128" aria-label="Rename tag"><span class="stp-row-count"></span><span class="stp-color-control"><input class="stp-color-input" type="color" aria-label="Tag color"><button type="button" class="stp-color-clear" data-clear-tag-color>Use category</button></span><select class="stp-category-select" aria-label="Move tag to category"></select><span><button type="button" class="stp-move" data-move="up" aria-label="Move tag up">↑</button> <button type="button" class="stp-move" data-move="down" aria-label="Move tag down">↓</button> <button type="button" class="stp-delete" data-delete aria-label="Delete tag">×</button></span>';
           const tagNameInput = row.querySelector(".stp-row-name");
           tagNameInput.value = tag;
@@ -1254,7 +1262,7 @@ function setup(ctx) {
       if (busy || activeModal) return;
       const id = currentEditorCharacter(); if (!id) return;
       ensure(id); if (!categories.length) await loadTags(); ensure(id);
-      if (!categories.length) { status.textContent = 'Create your categories in Manage tags first.'; return; }
+      if (!categories.some(category => !isMainSuggestionCategory(category))) { status.textContent = 'Create a category other than Main in Manage tags first.'; return; }
       const modal = ctx.ui.showModal({ title: 'Suggest character tags', width: 600, maxHeight: 760, persistent: true });
       activeModal = modal;
       modal.root.innerHTML = '<div class="stp-suggestion-dialog"><div class="stp-suggestion-copy">Creates new tags from the full card, all greetings, scenario, prompts, and creator notes. Relation means the character\'s relationship to you. Edit tag names or categories, then select and apply.</div><label class="stp-model-label">Model connection<select class="stp-suggestion-connection"><option value="">Current/default connection</option></select></label><div class="stp-suggestion-actions"><button type="button" data-analyze>Suggest tags</button><button type="button" data-close>Close</button></div><div class="stp-analysis-status" role="status"></div><div class="stp-suggestion-results"></div><div class="stp-edit-status" role="status"></div><div class="stp-suggestion-actions"><button type="button" data-select-all disabled>Select all</button><button type="button" data-select-none disabled>Select none</button><button type="button" data-apply disabled>Apply selected</button></div></div>';
@@ -1272,8 +1280,8 @@ function setup(ctx) {
       };
       const draw = () => {
         results.replaceChildren();
-        for (const category of categories) {
-          const items = suggestions.map((item,index) => ({...item,index})).filter(item => item.categoryId === category.id);
+        for (const category of categories.filter(category => !isMainSuggestionCategory(category))) {
+          const items = suggestions.map((item,index) => ({...item,index})).filter(item => item.categoryId === category.id).sort((a,b) => compareTagNames(a.tag,b.tag));
           if (!items.length) continue;
           const heading = document.createElement('h4'); heading.textContent = category.name; results.append(heading);
           for (const item of items) {
@@ -1282,11 +1290,12 @@ function setup(ctx) {
             const copy = document.createElement('span'), title = document.createElement('input'), categorySelect = document.createElement('select');
             title.type = 'text'; title.className = 'stp-edit-tag'; title.value = item.tag; title.maxLength = 128; title.setAttribute('aria-label','Tag name');
             categorySelect.className = 'stp-edit-category'; categorySelect.setAttribute('aria-label','Tag category');
-            for (const category of categories) { const option = document.createElement('option'); option.value = category.id; option.textContent = category.name; categorySelect.append(option); }
+            for (const category of categories.filter(category => !isMainSuggestionCategory(category))) { const option = document.createElement('option'); option.value = category.id; option.textContent = category.name; categorySelect.append(option); }
             categorySelect.value = item.categoryId;
             copy.append(title, categorySelect); row.append(checkbox, copy);
             checkbox.addEventListener('change', () => { if (checkbox.checked) selected.add(item.index); else selected.delete(item.index); refreshSelection(); });
             title.addEventListener('input', () => { suggestions[item.index].tag = title.value; selected.add(item.index); checkbox.setAttribute('aria-label','Select ' + title.value); refreshSelection(); });
+            title.addEventListener('change', () => draw());
             categorySelect.addEventListener('change', () => { suggestions[item.index].categoryId = categorySelect.value; selected.add(item.index); draw(); });
             results.append(row);
           }
@@ -1314,7 +1323,7 @@ function setup(ctx) {
           const response = await request; ensure(id); if (closed) return;
           if (response.characterId !== id) throw new Error('Suggestions belong to another character.');
           const assigned = new Set(assignedTags(input).map(folded));
-          suggestions = response.suggestions.filter(item => !assigned.has(folded(item.tag)) && categories.some(category => category.id === item.categoryId));
+          suggestions = response.suggestions.filter(item => !assigned.has(folded(item.tag)) && categories.some(category => category.id === item.categoryId && !isMainSuggestionCategory(category)));
           progress.textContent = suggestions.length ? 'Select one or more tags. Nothing is applied until you click Apply selected.' : 'No additional supported tags found.';
         } catch (error) { if (!closed) progress.textContent = error.message; }
         finally { running = false; if (!closed) { analyze.disabled = connection.disabled = false; draw(); } }

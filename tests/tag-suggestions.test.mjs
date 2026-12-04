@@ -7,7 +7,7 @@ import {parseHTML} from 'linkedom';
 const backend=readFileSync(new URL('../backend.js',import.meta.url),'utf8');
 const frontend=readFileSync(new URL('../frontend.js',import.meta.url),'utf8');
 const model=runInNewContext(backend+'\n({tagCardEvidence,tagAnalysisMessages,parseTagSuggestions,registerTagSuggestions})',{AbortController,setTimeout,clearTimeout});
-const categories=[{id:'relation',name:'Relation',tags:['Ex-Friend']},{id:'genre',name:'Genre',tags:['Angst']},{id:'tropes',name:'Story Tropes',tags:[]}];
+const categories=[{id:'main',name:'Main',tags:['OC']},{id:'relation',name:'Relation',tags:['Ex-Friend']},{id:'genre',name:'Genre',tags:['Angst']},{id:'tropes',name:'Story Tropes',tags:[]}];
 const suggestions=[{tag:'Angst',categoryId:'genre',reason:'Conflict in the scenario.'},{tag:'Found Family',categoryId:'tropes',reason:'The alternate greeting describes a chosen family.'}];
 
 test('analysis includes every requested field and every greeting without truncation',()=>{
@@ -23,7 +23,7 @@ test('model output uses canonical existing tags, refuses unknown categories, and
  assert.throws(()=>model.parseTagSuggestions('not JSON',categories),/valid tag suggestions/);
 });
 
-async function harness({hold=false,failSettings=false,holdConnections=false}={}){
+async function harness({hold=false,failSettings=false,holdConnections=false,outputSuggestions=suggestions}={}){
  const {document,window}=parseHTML('<html><body><span data-spindle-mount="character_editor_tab" data-spindle-scope="character-editor:a:tab"></span><div id="tag-list"><div id="add-row"><input type="text" placeholder="Add tag..."><button type="button">+</button></div></div></body></html>');
  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{get(){return this.querySelector('option[selected]')?.value??this.querySelector('option')?.value??'';},set(value){for(const option of this.querySelectorAll('option'))option.toggleAttribute('selected',option.value===value);}});
  Object.defineProperty(window.HTMLSelectElement.prototype,'options',{get(){return [...this.querySelectorAll('option')];},configurable:true});
@@ -33,7 +33,7 @@ async function harness({hold=false,failSettings=false,holdConnections=false}={})
  const input=document.querySelector('input'),list=document.querySelector('#tag-list'),addRow=document.querySelector('#add-row');
  const chips=()=>{for(const chip of list.querySelectorAll('.native-chip'))chip.remove();for(const tag of cards[editorId].tags){const chip=document.createElement('span');chip.className='native-chip';chip.append(document.createTextNode(tag));const remove=document.createElement('button');remove.type='button';remove.onclick=()=>{cards[editorId].tags=cards[editorId].tags.filter(t=>t!==tag);chips();};chip.append(remove);list.insertBefore(chip,addRow);}};chips();
  input.nextElementSibling.onclick=()=>{const value=input.value.trim();if(value&&!cards[editorId].tags.includes(value))cards[editorId].tags.push(value);input.value='';chips();};
- const api={onFrontendMessage(fn){backendHandler=fn;},sendToFrontend(message,user,session){messages.push({message,user,session});frontendHandler?.(message);},characters:{get:async(id,user)=>user==='user'?structuredClone(cards[id]):null},connections:{list:async()=>{if(holdConnections)await new Promise(resolve=>{releaseConnections=resolve;});return [{id:'model',name:'My model',model:'test',api_key:'never-return'}];},get:async id=>id==='model'?{id}:null},generate:{quiet:async request=>{generateCalls++;if(hold)await new Promise(resolve=>{release=resolve;});assert.equal(request.userId,'user');assert.equal(request.reasoning.source,'off');assert.equal(request.parameters.max_tokens,2000);return {content:JSON.stringify({suggestions})};}}};
+ const api={onFrontendMessage(fn){backendHandler=fn;},sendToFrontend(message,user,session){messages.push({message,user,session});frontendHandler?.(message);},characters:{get:async(id,user)=>user==='user'?structuredClone(cards[id]):null},connections:{list:async()=>{if(holdConnections)await new Promise(resolve=>{releaseConnections=resolve;});return [{id:'model',name:'My model',model:'test',api_key:'never-return'}];},get:async id=>id==='model'?{id}:null},generate:{quiet:async request=>{generateCalls++;if(hold)await new Promise(resolve=>{release=resolve;});assert.equal(request.userId,'user');assert.equal(request.reasoning.source,'off');assert.equal(request.parameters.max_tokens,2000);return {content:JSON.stringify({suggestions:outputSuggestions})};}}};
  model.registerTagSuggestions(api);
  const ctx={dom:{addStyle:()=>()=>{},inject(target,html,position){const wrapper=document.createElement('div');wrapper.dataset.spindleExt='shared_tag_picker';wrapper.innerHTML=html;target.insertAdjacentElement(position,wrapper);return wrapper;},uninject:e=>e.remove()},ui:{characterEditor:{getState:()=>({open:true,characterId:editorId})},showModal(){const root=document.createElement('div');document.body.append(root);const handlers=[];const modal={root,onDismiss:fn=>handlers.push(fn),dismiss(){root.remove();handlers.forEach(fn=>fn());}};modalHandles.push(modal);return modal;}},settings:{get:async key=>settings.get(key),set:async(key,value)=>{if(failSettings)throw Error('offline');settings.set(key,structuredClone(value));}},events:{on:()=>()=>{}},onBackendMessage(fn){frontendHandler=fn;return()=>{};},sendToBackend:message=>backendHandler(message,'user','session-a')};
  const context={document,window,console,ctx,URL,queueMicrotask,setTimeout,clearTimeout,Event:window.Event,Node:window.Node,HTMLElement:window.HTMLElement,HTMLDivElement:window.HTMLDivElement,HTMLButtonElement:window.HTMLButtonElement,HTMLInputElement:window.HTMLInputElement,CustomEvent:window.CustomEvent,localStorage:{getItem:()=>null,setItem(){}},MutationObserver:class{observe(){}disconnect(){}},fetch:async path=>{let value;if(path==='/api/v1/characters/tags'){const counts=new Map();for(const card of Object.values(cards))for(const tag of card.tags)counts.set(tag,(counts.get(tag)||0)+1);value=[...counts].map(([tag,count])=>({tag,count}));}else if(path.startsWith('/api/v1/characters?'))value={data:Object.values(cards),total:2};else value=structuredClone(cards[path.split('/').at(-1)]);return {ok:true,json:async()=>value};}};
@@ -120,7 +120,7 @@ test('tag analysis starts before a slow connection list finishes loading',async(
  }finally{h.close();}
 });
 
-const editing=runInNewContext(frontend.replace(/export\s*\{\s*setup\s*\};?\s*$/,'')+'\n({prepareEditedSuggestions})');
+const editing=runInNewContext(frontend.replace(/export\s*\{\s*setup\s*\};?\s*$/,'')+'\n({prepareEditedSuggestions,reconcileCategories,flattenCategories,groupTagsByCategory})');
 test('edited tags reject duplicate selected names and unintended changes to shared existing categories',()=>{
  assert.throws(()=>editing.prepareEditedSuggestions([{tag:'Angst',categoryId:'relation'}],categories),/already belongs to Genre/);
  assert.throws(()=>editing.prepareEditedSuggestions([{tag:'New Label',categoryId:'genre'},{tag:'new label',categoryId:'genre'}],categories),/same name/);
@@ -133,4 +133,33 @@ test('analysis requests labels and categories only and ignores model explanation
  assert.equal(messages[0].content.includes('"reason":'),false);
  const parsed=structuredClone(model.parseTagSuggestions(JSON.stringify({suggestions:[{tag:'New Tag',categoryId:'genre',reason:'Unneeded text'}]}),categories));
  assert.deepEqual(Object.keys(parsed[0]).sort(),['categoryId','tag']);
+});
+
+
+test('Main is omitted from the model prompt and blocked in generated output',()=>{
+ const payload=JSON.parse(model.tagAnalysisMessages({description:'Card'},categories)[1].content);
+ assert.ok(!payload.categories.some(c=>c.id==='main'));
+ const result=structuredClone(model.parseTagSuggestions(JSON.stringify({suggestions:[{tag:'New Main Tag',categoryId:'main'},{tag:'OC',categoryId:'genre'},{tag:'Adventure',categoryId:'genre'}]}),categories));
+ assert.deepEqual(result,[{tag:'Adventure',categoryId:'genre'}]);
+ assert.throws(()=>editing.prepareEditedSuggestions([{tag:'New Main Tag',categoryId:'main'}],categories),/other than Main/);
+});
+
+test('tags are alphabetized within their categories without changing category order',()=>{
+ const library=[{id:'second',name:'Second',tags:['Zebra','alpha','Birch']},{id:'first',name:'First',tags:['Tag 10','Tag 2']}];
+ const normalized=structuredClone(editing.reconcileCategories([],library));
+ assert.deepEqual(normalized.slice(0,2).map(c=>c.id),['second','first']);
+ assert.deepEqual(normalized[0].tags,['alpha','Birch','Zebra']);assert.deepEqual(normalized[1].tags,['Tag 2','Tag 10']);
+ const grouped=structuredClone(editing.groupTagsByCategory([{tag:'Zebra'},{tag:'Tag 10'},{tag:'alpha'},{tag:'Tag 2'},{tag:'Birch'}],normalized));
+ assert.deepEqual(grouped.map(g=>g.category.id),['second','first']);
+ assert.deepEqual(grouped[0].tags.map(t=>t.tag),['alpha','Birch','Zebra']);
+});
+
+test('suggestion rows are alphabetical, omit Main, and re-sort an edited name',async()=>{
+ const h=await harness({outputSuggestions:[{tag:'Zebra',categoryId:'genre'},{tag:'alpha',categoryId:'genre'},{tag:'Birch',categoryId:'genre'},{tag:'Unused',categoryId:'main'}]});try{
+ h.click(h.document.querySelector('.stp-suggest-tags'));await h.until(()=>h.document.querySelectorAll('.stp-edit-tag').length===3);
+ assert.deepEqual([...h.document.querySelectorAll('.stp-edit-tag')].map(e=>e.value),['alpha','Birch','Zebra']);
+ assert.ok(![...h.document.querySelector('.stp-edit-category').options].some(o=>o.value==='main'));
+ const name=[...h.document.querySelectorAll('.stp-edit-tag')].find(e=>e.value==='Zebra');name.value='Aardvark';name.dispatchEvent(new h.document.defaultView.Event('input',{bubbles:true}));name.dispatchEvent(new h.document.defaultView.Event('change',{bubbles:true}));
+ assert.deepEqual([...h.document.querySelectorAll('.stp-edit-tag')].map(e=>e.value),['Aardvark','alpha','Birch']);
+ }finally{h.close();}
 });

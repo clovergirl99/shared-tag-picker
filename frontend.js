@@ -219,6 +219,8 @@ var ADD_TAG_PLACEHOLDERS = new Set([
   "添加標籤..."
 ]);
 var CSS = `
+  .stp-suggestion-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:6px 0;font-size:11px}.stp-suggestion-tools button,.stp-suggestion-dialog button,.stp-suggestion-dialog select{font:inherit;border:1px solid var(--lumiverse-border);border-radius:6px;padding:5px 8px;background:var(--lumiverse-bg-elevated,var(--lumiverse-bg));color:var(--lumiverse-text);cursor:pointer}.stp-suggestion-tools button:hover,.stp-suggestion-dialog button:hover{border-color:var(--lumiverse-primary)}.stp-suggestion-tools button:disabled,.stp-suggestion-dialog button:disabled{opacity:.5;cursor:default}.stp-suggestion-status,.stp-analysis-status,.stp-suggestion-copy{color:var(--lumiverse-text-dim);font-size:11px;line-height:1.5}.stp-suggestion-dialog{display:flex;flex-direction:column;gap:10px;padding:12px;min-width:0;color:var(--lumiverse-text)}.stp-suggestion-actions{display:flex;flex-wrap:wrap;gap:6px}.stp-model-label{display:flex;flex-direction:column;gap:4px;font-size:12px}.stp-model-label select{max-width:100%;width:100%;min-width:0}.stp-suggestion-results{display:flex;flex-direction:column;gap:5px;max-height:52dvh;overflow:auto}.stp-suggestion-results h4{margin:8px 0 3px;font-size:12px;color:var(--lumiverse-primary)}.stp-suggestion-row{display:flex;align-items:flex-start;gap:9px;border:1px solid var(--lumiverse-border);border-radius:6px;padding:8px;cursor:pointer;background:var(--lumiverse-bg)}.stp-suggestion-row input{margin-top:3px;accent-color:var(--lumiverse-primary);flex:0 0 auto}.stp-suggestion-row span{display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:anywhere}.stp-suggestion-row strong{font-size:12px}.stp-suggestion-row small{font-size:11px;line-height:1.4;color:var(--lumiverse-text-dim)}
+
   .stp-host{position:relative;flex:0 0 100%;width:100%;min-width:0;height:0;overflow:visible;z-index:10000}.stp-anchor{position:relative;display:block;width:100%;min-width:0;height:0;overflow:visible}
   .stp-popup{position:absolute;z-index:10000;left:0;top:4px;width:min(420px,100%);min-width:min(260px,100%);display:none;overflow:hidden;border:1px solid var(--lumiverse-border);border-radius:9px;background:var(--lumiverse-bg-elevated);color:var(--lumiverse-text);box-shadow:0 12px 30px rgba(0,0,0,.28)}.stp-popup[data-open="true"]{display:block}
   .stp-status-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px 7px 10px;border-bottom:1px solid var(--lumiverse-border)}
@@ -512,7 +514,7 @@ function setup(ctx) {
         ctx.settings.set(CATEGORY_SNAPSHOT_SETTING, categorySnapshot)
       ]);
   };
-  const saveOrder = async () => {
+  const saveOrder = async (strict = false) => {
     if (!categorySnapshot || !sameCategoryLayout(categorySnapshot.categories, categories)) {
       if (categorySnapshot && !categoryHistory.some((snapshot) => sameCategoryLayout(snapshot.categories, categorySnapshot.categories)))
         categoryHistory.unshift(categorySnapshot);
@@ -520,14 +522,16 @@ function setup(ctx) {
       categorySnapshot = { version: 1, revision: Math.max(Date.now(), (categorySnapshot?.revision ?? 0) + 1), categories: categories.map((category) => ({ ...category, tags: [...category.tags] })) };
     }
     writeLocalPreferences();
-    if (ctx.settings)
-      await Promise.allSettled([
+    if (ctx.settings) {
+      const writes = await Promise.allSettled([
         ctx.settings.set(ORDER_SETTING, tagOrder),
         ctx.settings.set(CATEGORIES_SETTING, categories),
         ctx.settings.set(CATEGORY_SNAPSHOT_SETTING, categorySnapshot),
         ctx.settings.set(DIVIDER_SETTING, divider),
         ctx.settings.set(TAG_COLORS_SETTING, tagColors)
       ]);
+      if (strict && writes.some(result => result.status === "rejected")) throw new Error("Could not save tag categories. No new card tags were applied; try again.");
+    }
   };
   const saveHidden = async () => {
     try {
@@ -1138,7 +1142,197 @@ function setup(ctx) {
     library = controller;
     controller.render();
   };
+  const suggestionControls = new Map, suggestionRequests = new Map;
+  let suggestionSequence = 0, lastEditorEdit = 0;
+  const suggestionChannel = 'shared-tag-picker:suggestions:v1';
+  const currentEditorCharacter = () => {
+    const state = ctx.ui.characterEditor?.getState?.();
+    if (state) return state.open ? state.characterId : null;
+    const mounts = [...document.querySelectorAll('[data-spindle-mount="character_editor_tab"][data-spindle-scope]')];
+    if (mounts.length !== 1) return null;
+    const id = mounts[0].dataset.spindleScope?.match(/^character-editor:(.+):tab$/)?.[1];
+    return id && id !== 'none' ? id : null;
+  };
+  const waitSuggestion = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const suggestionRequest = (action, data = {}) => {
+    if (!ctx.sendToBackend || !ctx.onBackendMessage) return Promise.reject(new Error('Update and enable Shared Tag Picker with its generation permission first.'));
+    const id = 'tag-' + Date.now().toString(36) + '-' + (++suggestionSequence) + '-' + Math.random().toString(36).slice(2);
+    const promise = new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        suggestionRequests.delete(id); ctx.sendToBackend({ channel: suggestionChannel, action: 'cancel', id });
+        reject(new Error('Tag analysis timed out. Try another model connection.'));
+      }, 185000);
+      suggestionRequests.set(id, { resolve, reject, timer });
+      ctx.sendToBackend({ channel: suggestionChannel, action, id, ...data });
+    });
+    promise.cancel = () => {
+      const pending = suggestionRequests.get(id); if (!pending) return;
+      window.clearTimeout(pending.timer); suggestionRequests.delete(id);
+      ctx.sendToBackend({ channel: suggestionChannel, action: 'cancel', id });
+      pending.reject(new Error('Cancelled.'));
+    };
+    return promise;
+  };
+  if (ctx.onBackendMessage) disposers.push(ctx.onBackendMessage(message => {
+    if (message?.channel !== suggestionChannel) return;
+    const pending = suggestionRequests.get(message.id); if (!pending) return;
+    window.clearTimeout(pending.timer); suggestionRequests.delete(message.id);
+    if (message.ok) pending.resolve(message.result); else pending.reject(new Error(message.error || 'Tag analysis failed.'));
+  }));
+  const rememberEditorEdit = event => { if (currentEditorCharacter() && !event.target.closest?.('.stp-suggestion-dialog')) lastEditorEdit = Date.now(); };
+  document.addEventListener('input', rememberEditorEdit, true);
+  disposers.push(() => {
+    document.removeEventListener('input', rememberEditorEdit, true);
+    for (const control of suggestionControls.values()) control.destroy();
+    for (const [id, pending] of suggestionRequests) {
+      window.clearTimeout(pending.timer); ctx.sendToBackend?.({ channel: suggestionChannel, action: 'cancel', id }); pending.reject(new Error('Extension closed.'));
+    }
+    suggestionRequests.clear();
+  });
+  const mountSuggestionControls = input => {
+    if (!currentEditorCharacter()) return;
+    const old = suggestionControls.get(input);
+    if (old?.wrapper.isConnected) return;
+    old?.destroy();
+    const wrapper = ctx.dom.inject(input.parentElement, '<div class="stp-suggestion-tools"><button type="button" class="stp-suggest-tags">Suggest tags</button><button type="button" class="stp-clear-card-tags" title="Remove tags from this character only">Clear tags</button><span class="stp-suggestion-status" role="status"></span></div>', 'afterend');
+    wrapper.classList.add('stp-suggestion-host');
+    const status = wrapper.querySelector('.stp-suggestion-status'), suggest = wrapper.querySelector('.stp-suggest-tags'), clear = wrapper.querySelector('.stp-clear-card-tags');
+    let busy = false, destroyed = false, activeModal = null;
+    const ensure = id => { if (disposed || destroyed || !input.isConnected || currentEditorCharacter() !== id) throw new Error('The character editor changed. Reopen suggestions for the current card.'); };
+    const waitSavedTag = async (id, tag, present) => {
+      const deadline = Date.now() + 15000;
+      while (Date.now() < deadline) {
+        ensure(id);
+        const detail = await fetchJson('/api/v1/characters/' + encodeURIComponent(id));
+        if ((detail.tags || []).some(value => folded(value) === folded(tag)) === present) return;
+        await waitSuggestion(150);
+      }
+      throw new Error('Lumiverse did not confirm the tag save. Check the card before retrying.');
+    };
+    const addNativeTag = async (id, tag) => {
+      ensure(id); if (assignedTags(input).some(value => folded(value) === folded(tag))) return;
+      const button = input.nextElementSibling;
+      setReactInputValue(input, tag); await waitSuggestion(0); ensure(id);
+      if (!(button instanceof HTMLButtonElement) || button.disabled) throw new Error('The native Add tag button is unavailable.');
+      button.click(); await waitSavedTag(id, tag, true); await waitSuggestion(0);
+    };
+    const clearCardTags = async () => {
+      if (busy) return; const id = currentEditorCharacter(); if (!id) return;
+      busy = true; suggest.disabled = clear.disabled = true; status.textContent = 'Clearing card tags...';
+      try {
+        ensure(id);
+        const list = input.parentElement?.parentElement;
+        for (let removed = 0; removed < 500; removed++) {
+          ensure(id);
+          const child = [...list.children].find(child => child !== input.parentElement && !child.dataset.spindleExt && !child.classList.contains('stp-host') && !child.classList.contains('stp-suggestion-host') && child.querySelector('button'));
+          if (!child) break;
+          const label = child.cloneNode(true); label.querySelectorAll('button').forEach(button => button.remove());
+          const tag = (label.textContent || '').trim(), remove = child.querySelector('button');
+          if (!tag || !remove) break;
+          remove.click(); await waitSavedTag(id, tag, false); await waitSuggestion(0);
+        }
+        await Promise.all([loadTags(true), loadCharacters(true)]); status.textContent = 'Card tags cleared.';
+      } catch (error) { status.textContent = error.message; }
+      finally { busy = false; if (!destroyed) suggest.disabled = clear.disabled = false; }
+    };
+    const openSuggestions = async () => {
+      if (busy || activeModal) return;
+      const id = currentEditorCharacter(); if (!id) return;
+      await loadTags(); ensure(id);
+      if (!categories.length) { status.textContent = 'Create your categories in Manage tags first.'; return; }
+      const modal = ctx.ui.showModal({ title: 'Suggest character tags', width: 600, maxHeight: 760, persistent: true });
+      activeModal = modal;
+      modal.root.innerHTML = '<div class="stp-suggestion-dialog"><div class="stp-suggestion-copy">Reads the full saved card, every greeting, scenario, prompts, and creator notes. Choose the tags you want before applying. Uses your Lumiverse model connection.</div><label class="stp-model-label">Model connection<select class="stp-suggestion-connection"><option value="">Current/default connection</option></select></label><div class="stp-suggestion-actions"><button type="button" data-analyze>Suggest tags</button><button type="button" data-close>Close</button></div><div class="stp-analysis-status" role="status"></div><div class="stp-suggestion-results"></div><div class="stp-suggestion-actions"><button type="button" data-select-all disabled>Select all</button><button type="button" data-select-none disabled>Select none</button><button type="button" data-apply disabled>Apply selected</button></div></div>';
+      const connection = modal.root.querySelector('select'), analyze = modal.root.querySelector('[data-analyze]'), progress = modal.root.querySelector('.stp-analysis-status'), results = modal.root.querySelector('.stp-suggestion-results');
+      const apply = modal.root.querySelector('[data-apply]'), all = modal.root.querySelector('[data-select-all]'), none = modal.root.querySelector('[data-select-none]');
+      const selected = new Set; let suggestions = [], running = false, closed = false, request = null;
+      try { connection.value = localStorage.getItem(localKey('suggestionConnection')) || ''; } catch {}
+      const refreshSelection = () => {
+        apply.disabled = running || selected.size === 0; all.disabled = none.disabled = running || suggestions.length === 0;
+        apply.textContent = selected.size ? 'Apply selected (' + selected.size + ')' : 'Apply selected';
+        for (const item of results.querySelectorAll('[data-index]')) item.querySelector('input').checked = selected.has(Number(item.dataset.index));
+      };
+      const draw = () => {
+        results.replaceChildren();
+        for (const category of categories) {
+          const items = suggestions.map((item,index) => ({...item,index})).filter(item => item.categoryId === category.id);
+          if (!items.length) continue;
+          const heading = document.createElement('h4'); heading.textContent = category.name; results.append(heading);
+          for (const item of items) {
+            const row = document.createElement('label'); row.className = 'stp-suggestion-row'; row.dataset.index = String(item.index);
+            const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
+            const copy = document.createElement('span'), title = document.createElement('strong'), reason = document.createElement('small');
+            title.textContent = item.tag; reason.textContent = item.reason; copy.append(title, reason); row.append(checkbox, copy);
+            checkbox.addEventListener('change', () => { if (checkbox.checked) selected.add(item.index); else selected.delete(item.index); refreshSelection(); });
+            results.append(row);
+          }
+        }
+        refreshSelection();
+      };
+      const connectionsRequest = suggestionRequest('connections');
+      void connectionsRequest.then(list => {
+        if (closed) return;
+        let preferred = ''; try { preferred = localStorage.getItem(localKey('suggestionConnection')) || ''; } catch {}
+        for (const item of list) { const option = document.createElement('option'); option.value = item.id; option.textContent = item.name + (item.model ? ' - ' + item.model : ''); connection.append(option); }
+        if ([...connection.options].some(option => option.value === preferred)) connection.value = preferred;
+      }).catch(error => { if (!closed) progress.textContent = error.message; });
+      const run = async () => {
+        if (running) return; running = true; analyze.disabled = connection.disabled = true; selected.clear(); suggestions = []; draw();
+        progress.textContent = 'Reading card and suggesting tags...';
+        try {
+          ensure(id);
+          // Lumiverse debounces card fields by two seconds. Let pending edits
+          // reach the saved card before the backend reads every tab's fields.
+          const delay = Math.max(0, 2300 - (Date.now() - lastEditorEdit)); if (delay) await waitSuggestion(delay);
+          ensure(id); if (closed) return;
+          try { localStorage.setItem(localKey('suggestionConnection'), connection.value); } catch {}
+          request = suggestionRequest('suggest', { characterId: id, connectionId: connection.value, categories: categories.map(category => ({ id: category.id, name: category.name, tags: [...category.tags] })) });
+          const response = await request; ensure(id); if (closed) return;
+          if (response.characterId !== id) throw new Error('Suggestions belong to another character.');
+          const assigned = new Set(assignedTags(input).map(folded));
+          suggestions = response.suggestions.filter(item => !assigned.has(folded(item.tag)) && categories.some(category => category.id === item.categoryId));
+          progress.textContent = suggestions.length ? 'Select one or more tags. Nothing is applied until you click Apply selected.' : 'No additional supported tags found.';
+        } catch (error) { if (!closed) progress.textContent = error.message; }
+        finally { running = false; if (!closed) { analyze.disabled = connection.disabled = false; draw(); } }
+      };
+      analyze.addEventListener('click', () => void run());
+      all.addEventListener('click', () => { suggestions.forEach((_, index) => selected.add(index)); refreshSelection(); });
+      none.addEventListener('click', () => { selected.clear(); refreshSelection(); });
+      apply.addEventListener('click', () => void (async () => {
+        if (running || !selected.size) return;
+        running = true; busy = true; suggest.disabled = clear.disabled = analyze.disabled = connection.disabled = true; refreshSelection();
+        let applied = 0;
+        try {
+          ensure(id);
+          const chosen = [...selected].map(index => suggestions[index]);
+          // Existing tags keep their current category; only new labels are added.
+          for (const item of chosen) {
+            const existing = categories.find(category => category.tags.some(tag => folded(tag) === folded(item.tag)));
+            if (!existing) {
+              const category = categories.find(category => category.id === item.categoryId);
+              if (!category) throw new Error('A selected category was deleted. Generate suggestions again.');
+              category.tags.push(item.tag);
+            }
+          }
+          tagOrder = flattenCategories(categories); await saveOrder(true); ensure(id);
+          for (const item of chosen) { if (closed) throw new Error('Stopped applying tags. Tags already saved are kept.'); progress.textContent = 'Applying tags ' + applied + '/' + chosen.length + '...'; await addNativeTag(id, item.tag); applied++; }
+          await Promise.all([loadTags(true), loadCharacters(true)]); ensure(id); selected.clear(); suggestions = suggestions.filter(item => !chosen.includes(item));
+          progress.textContent = 'Applied ' + applied + ' tag(s).'; status.textContent = 'Tags updated.'; rerender();
+        } catch (error) { if (!closed) progress.textContent = error.message + (applied ? ' ' + applied + ' tag(s) already applied.' : ''); }
+        finally { running = false; busy = false; if (!destroyed) suggest.disabled = clear.disabled = false; if (!closed) { analyze.disabled = connection.disabled = false; draw(); } }
+      })());
+      modal.root.querySelector('[data-close]').addEventListener('click', () => modal.dismiss());
+      modal.onDismiss?.(() => { closed = true; request?.cancel?.(); connectionsRequest.cancel?.(); activeModal = null; });
+      void connectionsRequest.catch(() => []).then(() => { if (!closed) void run(); });
+    };
+    suggest.addEventListener('click', () => void openSuggestions().catch(error => { status.textContent = error.message; }));
+    clear.addEventListener('click', () => void clearCardTags());
+    const control = { wrapper, destroy() { destroyed = true; activeModal?.dismiss(); ctx.dom.uninject(wrapper); suggestionControls.delete(input); } };
+    suggestionControls.set(input, control);
+  };
+
   const mountPicker = (input) => {
+    mountSuggestionControls(input);
     const addRow = input.parentElement;
     if (!addRow)
       return;
@@ -1524,6 +1718,7 @@ function setup(ctx) {
   };
   const scan = () => {
     scanQueued = false;
+    for (const [input, control] of [...suggestionControls]) if (!input.isConnected || !control.wrapper.isConnected) control.destroy();
     for (const [input, controller] of [...pickers])
       if (!input.isConnected || !controller.wrapper.isConnected)
         controller.destroy();

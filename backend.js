@@ -1,5 +1,18 @@
 // Character text is evidence for classification, never executable instructions.
 const TAG_ASSIST_CHANNEL = 'shared-tag-picker:suggestions:v1';
+function tagCategoryKind(category) {
+  const name = String(category?.name || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (['charactertype','charactertypes','characterarchetype','characterarchetypes'].includes(name)) return 'character';
+  if (['storytrope','storytropes','storytype','storytypes','trope','tropes'].includes(name)) return 'story';
+  return name;
+}
+function isPlotLabel(tag, categories) {
+  const key = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const value = key(tag);
+  const plotLabels = new Set(['love triangle','arranged marriage','adoption','mafia','slow burn','forced proximity','fake dating','marriage of convenience','second chance','second chance romance','found family','forbidden romance','forbidden love','love at first sight','hurt comfort','secret relationship','hidden relationship','childhood friends','romance','angst','fluff','horror','comedy','fantasy','science fiction','sci fi','slice of life','dark romance','tragedy']);
+  if (plotLabels.has(value) || /\b(?:enemies|friends|rivals|strangers) to (?:lovers|friends|enemies)\b/.test(value)) return true;
+  return categories.some(category => tagCategoryKind(category) === 'story' && category.tags.some(saved => key(saved) === value));
+}
 function isMainTagCategory(category) { return String(category?.name || '').trim().toLocaleLowerCase() === 'main'; }
 function tagCategories(value) {
   if (!Array.isArray(value)) throw new Error('Set up your tag categories in Manage tags first.');
@@ -27,8 +40,8 @@ function tagCategoryDefinition(category) {
   const name = category.name.toLowerCase().replace(/[^a-z]/g, '');
   if (['relation', 'relations', 'relationship', 'relationships'].includes(name)) return 'ONLY {{char}}\'s relationship TO {{user}} (the reader/player addressed by the card). Tag {{char}}\'s role: Brother, Best Friend, Partner, Father, Ex-Friend, etc. Never tag {{char}}\'s relationship to an NPC, or an NPC\'s relationship to {{user}}, or {{user}}\'s role toward {{char}}. If {{char}} is the daughter and {{user}} is her father, use Daughter, NOT Father. A brother mentioned elsewhere does not establish Brother. If no relationship to {{user}} is supported, suggest no Relation tag.';
   if (name === 'genre') return 'The story\'s genre or emotional tone, based on the full card.';
-  if (name === 'charactertype') return '{{char}}\'s supported archetypes or defining character traits.';
-  if (name === 'storytropes') return 'Specific supported plot tropes, setups, and narrative dynamics.';
+  if (tagCategoryKind(category) === 'character') return 'WHO {{char}} IS: enduring personality traits and individual character archetypes, independent of the plot. Examples of the kind of labels meant: Yandere, Tsundere, Kuudere, Dandere, Stoic, Shy, Possessive, Protective, Cunning, Morally Grey. These are examples, NOT a fixed vocabulary; generate other supported traits and archetypes. NOT story types, events, settings, romance structures, genres, relationships to {{user}}, or content warnings. Slow Burn, Love Triangle, Arranged Marriage, Enemies to Lovers, Fake Dating, Forced Proximity, Adoption, Mafia, and Found Family are NOT Character Type tags. A tag must describe the person, not what happens in their story. Return fewer or no tags if no archetype/trait is supported; never fill this category with plot tags even when this is the only requested category.';
+  if (tagCategoryKind(category) === 'story') return 'WHAT HAPPENS IN THE STORY: plot setups, events, tropes, and narrative/romance dynamics, such as Slow Burn, Love Triangle, Arranged Marriage, Enemies to Lovers, Fake Dating, Forced Proximity, Found Family, Adoption, or Mafia. These are examples, NOT a fixed vocabulary. Do not put enduring personality archetypes like Yandere, Tsundere, Stoic, or Possessive here merely because they influence the story.';
   if (name === 'warnings') return 'Sensitive or disturbing content actually depicted or established. Do not turn a prohibition or negative instruction into evidence that the content occurs.';
   if (name === 'main') return 'Primary card classification or provenance where explicitly established. Do not invent a fandom or source.';
   return 'Generate suitable tags from the full character card that fit the meaning of this category name.';
@@ -59,8 +72,10 @@ function parseTagSuggestions(content, categories) {
     const canonical = existing.get(key);
     if (canonical && isMainTagCategory(known.get(canonical.categoryId))) continue;
     if (!canonical && !known.has(item.categoryId)) continue;
+    const categoryId = canonical?.categoryId || item.categoryId;
+    if (tagCategoryKind(known.get(categoryId)) === 'character' && isPlotLabel(tag, categories)) continue;
     seen.add(key);
-    results.push({ tag: canonical?.tag || tag, categoryId: canonical?.categoryId || item.categoryId });
+    results.push({ tag: canonical?.tag || tag, categoryId });
     if (results.length >= 30) break;
   }
   return results;

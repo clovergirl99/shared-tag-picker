@@ -184,3 +184,31 @@ test('the category selector offers All and non-Main categories without running a
  assert.throws(()=>model.tagGenerationCategories(categories,'main'),/unavailable/);assert.throws(()=>model.tagGenerationCategories(categories,'deleted'),/unavailable/);
  }finally{h.close();}
 });
+
+
+test('Character Type describes the individual and explicitly excludes story setups even in single-category mode',()=>{
+ for(const name of ['Character Type','Character Types','Character Archetype']){
+  const messages=model.tagAnalysisMessages({description:'A possessive character in an arranged-marriage story.'},[{id:'type',name,tags:[]}]);
+  const definition=JSON.parse(messages[1].content).categories[0].definition;
+  assert.match(definition,/WHO \{\{char\}\} IS/);assert.match(definition,/enduring personality traits/);
+  assert.match(definition,/Love Triangle/);assert.match(definition,/NOT Character Type tags/);
+  assert.match(definition,/only requested category/);assert.match(definition,/NOT a fixed vocabulary/);
+ }
+});
+
+test('plot labels are rejected from Character Type while novel archetypes and Story Tropes remain valid',()=>{
+ const library=[{id:'type',name:'Character Type',tags:['Yandere']},{id:'plot',name:'Story Tropes',tags:[]}];
+ const result=structuredClone(model.parseTagSuggestions(JSON.stringify({suggestions:[
+  {tag:'Love Triangle',categoryId:'type'},{tag:'Slow Burn',categoryId:'type'},{tag:'Enemies-to-Lovers',categoryId:'type'},
+  {tag:'Fake Dating',categoryId:'type'},{tag:'Yandere',categoryId:'type'},{tag:'Morally Grey',categoryId:'type'},
+  {tag:'Slow Burn',categoryId:'plot'}
+ ]}),library));
+ assert.deepEqual(result,[{tag:'Yandere',categoryId:'type'},{tag:'Morally Grey',categoryId:'type'},{tag:'Slow Burn',categoryId:'plot'}]);
+});
+
+test('user-defined story tags are not suggested as Character Type and old category data is untouched',()=>{
+ const library=[{id:'type',name:'Character Type',tags:['Arranged Marriage']},{id:'plot',name:'Story Types',tags:['Secret Heir Plot']}];
+ const before=structuredClone(library);
+ const result=structuredClone(model.parseTagSuggestions(JSON.stringify({suggestions:[{tag:'Secret Heir Plot',categoryId:'type'},{tag:'Arranged Marriage',categoryId:'type'}]}),library));
+ assert.deepEqual(result,[{tag:'Secret Heir Plot',categoryId:'plot'}]);assert.deepEqual(library,before);
+});

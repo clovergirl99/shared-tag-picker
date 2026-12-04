@@ -747,7 +747,7 @@ function setup(ctx) {
     return { updated, failed };
   };
   const openManager = () => {
-    const modal = ctx.ui.showModal({ title: "Manage tag categories · v2.4.0", width: 650, maxHeight: 780, persistent: true });
+    const modal = ctx.ui.showModal({ title: "Manage tag categories · v2.4.1", width: 650, maxHeight: 780, persistent: true });
     modal.root.innerHTML = '<div class="stp-manager"><div class="stp-manager-copy">Create categories, arrange the categories in card order, and rename tags. Tags are alphabetized inside each category. A tag color overrides its category color. Category names stay in this manager; the tag list and character cards show only tags with dividers between groups.</div><div class="stp-category-tools"><input class="stp-category-input" type="text" maxlength="64" placeholder="New category name…"><input class="stp-divider-input" type="text" maxlength="8" aria-label="Divider between tag groups" placeholder="Group divider, e.g. ♡"><button type="button" class="stp-add-button" data-action="add-category" disabled>Add category</button></div><div class="stp-manager-list"></div><div class="stp-manager-progress" aria-live="polite"></div><div class="stp-manager-actions"><button type="button" class="stp-delete-all" data-action="delete-all">Delete all tags</button><button type="button" data-action="restore-backup">Restore previous layout</button><button type="button" data-action="cancel">Cancel</button><button type="button" class="stp-save" data-action="save">Save &amp; apply</button></div></div>';
     const list = modal.root.querySelector(".stp-manager-list");
     const status = modal.root.querySelector(".stp-manager-progress");

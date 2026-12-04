@@ -70,6 +70,14 @@ Version 2.0.8 shows creator notes as plain text in character grid/list previews.
 
 
 
+## 2.4.1 - Separate Character Type from Story Tropes
+
+Character Type now explicitly describes **who the character is**: enduring personality traits and individual archetypes such as Yandere, Tsundere, Stoic, Protective, or Morally Grey. These are examples, not a fixed vocabulary; new supported archetypes and traits are still generated.
+
+Story Tropes describes **what happens in the story**: setups, events, and narrative dynamics such as Slow Burn, Love Triangle, Arranged Marriage, Fake Dating, and Forced Proximity. The instructions forbid filling a Character Type request with plot tags, including when that is the only selected category. A local output check also rejects common plot/genre labels from Character Type. Existing Story Tropes assignments are respected when deduplicating labels.
+
+Update from GitHub, reload, and generate fresh suggestions. Existing tags and category assignments are retained; this does not automatically rewrite tags already applied to cards.
+
 ## 2.4.0 - Suggest tags for one category
 
 The suggestion dialog now has a **Suggest for** selector: choose **All categories** or a specific category such as Relation, Genre, Character Type, Story Tropes, or Warnings. Main remains excluded. Click **Suggest tags** inside the dialog to start; opening the dialog no longer starts an all-category generation before you can choose.

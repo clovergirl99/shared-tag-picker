@@ -70,11 +70,19 @@ Version 2.0.8 shows creator notes as plain text in character grid/list previews.
 
 
 
+## 2.2.0 - Editable suggestions, no explanations, faster startup
+
+Edit each suggested tag's name and category directly in the review dialog before applying. Editing selects that row automatically. Empty names, duplicate selected names, and unavailable categories are checked before saving. Editing a suggestion does not rename an existing shared tag; a label that already exists keeps its shared category. Use a new name to create a separate label.
+
+The model now returns **only tag names and categories**, with no explanation text. Extra model reasoning is disabled through the host's reasoning override, and analysis starts immediately instead of waiting for the model connection list to load. The remembered connection can be used while the list loads in the background. All card fields and greetings are still read in full. Total generation time still depends on your chosen model and provider.
+
+Update from GitHub and reload Lumiverse. Existing card tags, shared categories, and Relation rules are retained.
+
 ## 2.1.1 - Generate fresh tags; fix Relation meaning
 
 **Suggest tags creates tags from the complete card rather than choosing from the existing library.** The model now receives category names and definitions only, with no existing-tag vocabulary or assigned-tag list to steer it toward old labels. A generated label that already exists is deduplicated locally; selected new labels are created in Manage tags as before.
 
-**Relation always means {{char}}'s relationship to {{user}}.** The prompt specifies the character's role toward the reader/player: Brother, Best Friend, Partner, and similar supported roles. It excludes relationships involving only NPCs and the reverse role. For example, a female character whose father is {{user}} should receive Daughter rather than Father; a character merely mentioning a brother does not establish Brother. If a relationship to {{user}} is not supported, no Relation tag should be proposed. Greeting-specific relationships must be explained as such.
+**Relation always means {{char}}'s relationship to {{user}}.** The prompt specifies the character's role toward the reader/player: Brother, Best Friend, Partner, and similar supported roles. It excludes relationships involving only NPCs and the reverse role. For example, a female character whose father is {{user}} should receive Daughter rather than Father; a character merely mentioning a brother does not establish Brother. If a relationship to {{user}} is not supported, no Relation tag should be proposed. Alternate-greeting relationships should not be assumed to hold across every scenario.
 
 Update from GitHub, reload, and generate a fresh set of suggestions. Model classification can still require review.
 
@@ -90,7 +98,7 @@ Suggestions are generated from card content within the categories you manage in 
 
 
 
-- Review explanations and tick one or several tags, or use **Select all / Select none**. Nothing is assigned before **Apply selected**.
+- Edit tag names/categories and tick one or several tags, or use **Select all / Select none**. Nothing is assigned before **Apply selected**.
 
 - Applying adds only selected tags to the current card through Lumiverse's native controls. Selected new tags are saved in their suggested category and appear in **Manage tags** with updated usage counts.
 

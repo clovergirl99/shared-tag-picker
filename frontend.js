@@ -10,6 +10,21 @@ function characterIdFromActionScope(scope) {
 function folded(value) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
 }
+function prepareEditedSuggestions(items, categories) {
+  const seen = new Set;
+  return items.map(item => {
+    const tag = typeof item.tag === 'string' ? item.tag.trim() : '';
+    if (!tag || tag.length > 128 || /[\r\n<>]/.test(tag)) throw new Error('Enter a tag name of 1–128 characters without HTML or line breaks.');
+    const category = categories.find(category => category.id === item.categoryId);
+    if (!category) throw new Error('Choose an available category for each selected tag.');
+    const existingCategory = categories.find(category => category.tags.some(value => folded(value) === folded(tag)));
+    if (existingCategory && existingCategory.id !== category.id) throw new Error('“' + tag + '” already belongs to ' + existingCategory.name + '. Choose that category or give this suggestion a new name.');
+    const canonical = existingCategory?.tags.find(value => folded(value) === folded(tag)) || tag;
+    if (seen.has(folded(canonical))) throw new Error('Two selected suggestions have the same name. Rename one or deselect it.');
+    seen.add(folded(canonical));
+    return { ...item, tag: canonical, categoryId: category.id };
+  });
+}
 function normalizeTags(value) {
   if (!Array.isArray(value))
     return [];
@@ -219,7 +234,7 @@ var ADD_TAG_PLACEHOLDERS = new Set([
   "添加標籤..."
 ]);
 var CSS = `
-  .stp-suggestion-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:6px 0;font-size:11px}.stp-suggestion-tools button,.stp-suggestion-dialog button,.stp-suggestion-dialog select{font:inherit;border:1px solid var(--lumiverse-border);border-radius:6px;padding:5px 8px;background:var(--lumiverse-bg-elevated,var(--lumiverse-bg));color:var(--lumiverse-text);cursor:pointer}.stp-suggestion-tools button:hover,.stp-suggestion-dialog button:hover{border-color:var(--lumiverse-primary)}.stp-suggestion-tools button:disabled,.stp-suggestion-dialog button:disabled{opacity:.5;cursor:default}.stp-suggestion-status,.stp-analysis-status,.stp-suggestion-copy{color:var(--lumiverse-text-dim);font-size:11px;line-height:1.5}.stp-suggestion-dialog{display:flex;flex-direction:column;gap:10px;padding:12px;min-width:0;color:var(--lumiverse-text)}.stp-suggestion-actions{display:flex;flex-wrap:wrap;gap:6px}.stp-model-label{display:flex;flex-direction:column;gap:4px;font-size:12px}.stp-model-label select{max-width:100%;width:100%;min-width:0}.stp-suggestion-results{display:flex;flex-direction:column;gap:5px;max-height:52dvh;overflow:auto}.stp-suggestion-results h4{margin:8px 0 3px;font-size:12px;color:var(--lumiverse-primary)}.stp-suggestion-row{display:flex;align-items:flex-start;gap:9px;border:1px solid var(--lumiverse-border);border-radius:6px;padding:8px;cursor:pointer;background:var(--lumiverse-bg)}.stp-suggestion-row input{margin-top:3px;accent-color:var(--lumiverse-primary);flex:0 0 auto}.stp-suggestion-row span{display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:anywhere}.stp-suggestion-row strong{font-size:12px}.stp-suggestion-row small{font-size:11px;line-height:1.4;color:var(--lumiverse-text-dim)}
+  .stp-suggestion-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:6px 0;font-size:11px}.stp-suggestion-tools button,.stp-suggestion-dialog button,.stp-suggestion-dialog select{font:inherit;border:1px solid var(--lumiverse-border);border-radius:6px;padding:5px 8px;background:var(--lumiverse-bg-elevated,var(--lumiverse-bg));color:var(--lumiverse-text);cursor:pointer}.stp-suggestion-tools button:hover,.stp-suggestion-dialog button:hover{border-color:var(--lumiverse-primary)}.stp-suggestion-tools button:disabled,.stp-suggestion-dialog button:disabled{opacity:.5;cursor:default}.stp-suggestion-status,.stp-analysis-status,.stp-suggestion-copy{color:var(--lumiverse-text-dim);font-size:11px;line-height:1.5}.stp-suggestion-dialog{display:flex;flex-direction:column;gap:10px;padding:12px;min-width:0;color:var(--lumiverse-text)}.stp-suggestion-actions{display:flex;flex-wrap:wrap;gap:6px}.stp-model-label{display:flex;flex-direction:column;gap:4px;font-size:12px}.stp-model-label select{max-width:100%;width:100%;min-width:0}.stp-suggestion-results{display:flex;flex-direction:column;gap:5px;max-height:52dvh;overflow:auto}.stp-suggestion-results h4{margin:8px 0 3px;font-size:12px;color:var(--lumiverse-primary)}.stp-suggestion-row{display:flex;align-items:flex-start;gap:9px;border:1px solid var(--lumiverse-border);border-radius:6px;padding:8px;cursor:pointer;background:var(--lumiverse-bg)}.stp-suggestion-row input[type=checkbox]{margin-top:3px;accent-color:var(--lumiverse-primary);flex:0 0 auto}.stp-suggestion-row span{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:anywhere}.stp-suggestion-row .stp-edit-tag,.stp-suggestion-row .stp-edit-category{width:100%;min-width:0;border:1px solid var(--lumiverse-border);border-radius:5px;background:var(--lumiverse-bg-elevated,var(--lumiverse-bg));color:var(--lumiverse-text);font:inherit;font-size:12px;padding:6px 8px}.stp-edit-status{font-size:11px;color:var(--lumiverse-danger,var(--lumiverse-text))}.stp-suggestion-row small{font-size:11px;line-height:1.4;color:var(--lumiverse-text-dim)}
 
   .stp-host{position:relative;flex:0 0 100%;width:100%;min-width:0;height:0;overflow:visible;z-index:10000}.stp-anchor{position:relative;display:block;width:100%;min-width:0;height:0;overflow:visible}
   .stp-popup{position:absolute;z-index:10000;left:0;top:4px;width:min(420px,100%);min-width:min(260px,100%);display:none;overflow:hidden;border:1px solid var(--lumiverse-border);border-radius:9px;background:var(--lumiverse-bg-elevated);color:var(--lumiverse-text);box-shadow:0 12px 30px rgba(0,0,0,.28)}.stp-popup[data-open="true"]{display:block}
@@ -1238,19 +1253,22 @@ function setup(ctx) {
     const openSuggestions = async () => {
       if (busy || activeModal) return;
       const id = currentEditorCharacter(); if (!id) return;
-      await loadTags(); ensure(id);
+      ensure(id); if (!categories.length) await loadTags(); ensure(id);
       if (!categories.length) { status.textContent = 'Create your categories in Manage tags first.'; return; }
       const modal = ctx.ui.showModal({ title: 'Suggest character tags', width: 600, maxHeight: 760, persistent: true });
       activeModal = modal;
-      modal.root.innerHTML = '<div class="stp-suggestion-dialog"><div class="stp-suggestion-copy">Creates new tags from the full card, all greetings, scenario, prompts, and creator notes. Relation means the character\'s relationship to you. Review tags before applying.</div><label class="stp-model-label">Model connection<select class="stp-suggestion-connection"><option value="">Current/default connection</option></select></label><div class="stp-suggestion-actions"><button type="button" data-analyze>Suggest tags</button><button type="button" data-close>Close</button></div><div class="stp-analysis-status" role="status"></div><div class="stp-suggestion-results"></div><div class="stp-suggestion-actions"><button type="button" data-select-all disabled>Select all</button><button type="button" data-select-none disabled>Select none</button><button type="button" data-apply disabled>Apply selected</button></div></div>';
+      modal.root.innerHTML = '<div class="stp-suggestion-dialog"><div class="stp-suggestion-copy">Creates new tags from the full card, all greetings, scenario, prompts, and creator notes. Relation means the character\'s relationship to you. Edit tag names or categories, then select and apply.</div><label class="stp-model-label">Model connection<select class="stp-suggestion-connection"><option value="">Current/default connection</option></select></label><div class="stp-suggestion-actions"><button type="button" data-analyze>Suggest tags</button><button type="button" data-close>Close</button></div><div class="stp-analysis-status" role="status"></div><div class="stp-suggestion-results"></div><div class="stp-edit-status" role="status"></div><div class="stp-suggestion-actions"><button type="button" data-select-all disabled>Select all</button><button type="button" data-select-none disabled>Select none</button><button type="button" data-apply disabled>Apply selected</button></div></div>';
       const connection = modal.root.querySelector('select'), analyze = modal.root.querySelector('[data-analyze]'), progress = modal.root.querySelector('.stp-analysis-status'), results = modal.root.querySelector('.stp-suggestion-results');
       const apply = modal.root.querySelector('[data-apply]'), all = modal.root.querySelector('[data-select-all]'), none = modal.root.querySelector('[data-select-none]');
       const selected = new Set; let suggestions = [], running = false, closed = false, request = null;
-      try { connection.value = localStorage.getItem(localKey('suggestionConnection')) || ''; } catch {}
+      try { const saved = localStorage.getItem(localKey('suggestionConnection')) || ''; if (saved) { const option = document.createElement('option'); option.value = saved; option.textContent = 'Saved model connection'; connection.append(option); connection.value = saved; } } catch {}
       const refreshSelection = () => {
-        apply.disabled = running || selected.size === 0; all.disabled = none.disabled = running || suggestions.length === 0;
+        let error = '';
+        try { prepareEditedSuggestions([...selected].map(index => suggestions[index]), categories); } catch (reason) { error = reason.message; }
+        modal.root.querySelector('.stp-edit-status').textContent = error;
+        apply.disabled = running || selected.size === 0 || !!error; all.disabled = none.disabled = running || suggestions.length === 0;
         apply.textContent = selected.size ? 'Apply selected (' + selected.size + ')' : 'Apply selected';
-        for (const item of results.querySelectorAll('[data-index]')) item.querySelector('input').checked = selected.has(Number(item.dataset.index));
+        for (const item of results.querySelectorAll('[data-index]')) { item.querySelector('input[type=checkbox]').checked = selected.has(Number(item.dataset.index)); for (const field of item.querySelectorAll('input,select')) field.disabled = running; }
       };
       const draw = () => {
         results.replaceChildren();
@@ -1259,11 +1277,17 @@ function setup(ctx) {
           if (!items.length) continue;
           const heading = document.createElement('h4'); heading.textContent = category.name; results.append(heading);
           for (const item of items) {
-            const row = document.createElement('label'); row.className = 'stp-suggestion-row'; row.dataset.index = String(item.index);
-            const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
-            const copy = document.createElement('span'), title = document.createElement('strong'), reason = document.createElement('small');
-            title.textContent = item.tag; reason.textContent = item.reason; copy.append(title, reason); row.append(checkbox, copy);
+            const row = document.createElement('div'); row.className = 'stp-suggestion-row'; row.dataset.index = String(item.index);
+            const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.setAttribute('aria-label','Select ' + item.tag);
+            const copy = document.createElement('span'), title = document.createElement('input'), categorySelect = document.createElement('select');
+            title.type = 'text'; title.className = 'stp-edit-tag'; title.value = item.tag; title.maxLength = 128; title.setAttribute('aria-label','Tag name');
+            categorySelect.className = 'stp-edit-category'; categorySelect.setAttribute('aria-label','Tag category');
+            for (const category of categories) { const option = document.createElement('option'); option.value = category.id; option.textContent = category.name; categorySelect.append(option); }
+            categorySelect.value = item.categoryId;
+            copy.append(title, categorySelect); row.append(checkbox, copy);
             checkbox.addEventListener('change', () => { if (checkbox.checked) selected.add(item.index); else selected.delete(item.index); refreshSelection(); });
+            title.addEventListener('input', () => { suggestions[item.index].tag = title.value; selected.add(item.index); checkbox.setAttribute('aria-label','Select ' + title.value); refreshSelection(); });
+            categorySelect.addEventListener('change', () => { suggestions[item.index].categoryId = categorySelect.value; selected.add(item.index); draw(); });
             results.append(row);
           }
         }
@@ -1273,7 +1297,7 @@ function setup(ctx) {
       void connectionsRequest.then(list => {
         if (closed) return;
         let preferred = ''; try { preferred = localStorage.getItem(localKey('suggestionConnection')) || ''; } catch {}
-        for (const item of list) { const option = document.createElement('option'); option.value = item.id; option.textContent = item.name + (item.model ? ' - ' + item.model : ''); connection.append(option); }
+        for (const item of list) { const existing = [...connection.options].find(option => option.value === item.id); const option = existing || document.createElement('option'); option.value = item.id; option.textContent = item.name + (item.model ? ' - ' + item.model : ''); if (!existing) connection.append(option); }
         if ([...connection.options].some(option => option.value === preferred)) connection.value = preferred;
       }).catch(error => { if (!closed) progress.textContent = error.message; });
       const run = async () => {
@@ -1304,7 +1328,8 @@ function setup(ctx) {
         let applied = 0;
         try {
           ensure(id);
-          const chosen = [...selected].map(index => suggestions[index]);
+          const selectedRows = [...selected].map(index => suggestions[index]);
+          const chosen = prepareEditedSuggestions(selectedRows, categories);
           // Existing tags keep their current category; only new labels are added.
           for (const item of chosen) {
             const existing = categories.find(category => category.tags.some(tag => folded(tag) === folded(item.tag)));
@@ -1316,14 +1341,14 @@ function setup(ctx) {
           }
           tagOrder = flattenCategories(categories); await saveOrder(true); ensure(id);
           for (const item of chosen) { if (closed) throw new Error('Stopped applying tags. Tags already saved are kept.'); progress.textContent = 'Applying tags ' + applied + '/' + chosen.length + '...'; await addNativeTag(id, item.tag); applied++; }
-          await Promise.all([loadTags(true), loadCharacters(true)]); ensure(id); selected.clear(); suggestions = suggestions.filter(item => !chosen.includes(item));
+          await Promise.all([loadTags(true), loadCharacters(true)]); ensure(id); selected.clear(); suggestions = suggestions.filter(item => !selectedRows.includes(item));
           progress.textContent = 'Applied ' + applied + ' tag(s).'; status.textContent = 'Tags updated.'; rerender();
         } catch (error) { if (!closed) progress.textContent = error.message + (applied ? ' ' + applied + ' tag(s) already applied.' : ''); }
         finally { running = false; busy = false; if (!destroyed) suggest.disabled = clear.disabled = false; if (!closed) { analyze.disabled = connection.disabled = false; draw(); } }
       })());
       modal.root.querySelector('[data-close]').addEventListener('click', () => modal.dismiss());
       modal.onDismiss?.(() => { closed = true; request?.cancel?.(); connectionsRequest.cancel?.(); activeModal = null; });
-      void connectionsRequest.catch(() => []).then(() => { if (!closed) void run(); });
+      void run();
     };
     suggest.addEventListener('click', () => void openSuggestions().catch(error => { status.textContent = error.message; }));
     clear.addEventListener('click', () => void clearCardTags());

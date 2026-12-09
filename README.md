@@ -1,5 +1,9 @@
 # Shared Tag Picker
 
+## v2.5.1 — compact mobile Tag list
+
+At widths of 600px and below, the Tag list uses a smaller heading, action buttons, tag chips, padding, and spacing. Longer lists scroll within a shorter area. The desktop presentation is restored when the viewport widens, including custom-theme heading sizes. This applies to the native library, Ikarus, and Native Character Manager.
+
 ## v2.5.0 — Ikarus Character Manager compatibility
 
 Enable Shared Tag Picker alongside [Ikarus Character Manager](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-). Its Characters panel now gets the same **Tag list**, **Hide/Show**, and **Manage tags** controls, using your existing categories, colors, alphabetical tags, and category dividers. No settings transfer or Ikarus fork is needed.

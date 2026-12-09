@@ -237,6 +237,13 @@ var ADD_TAG_PLACEHOLDERS = new Set([
   "添加標籤..."
 ]);
 var CSS = `
+  .stp-library.stp-mobile-library{gap:4px!important;padding:5px 6px!important}
+  .stp-mobile-library .stp-library-head{gap:5px!important}.stp-mobile-library .stp-library-actions{gap:4px!important}
+  .stp-mobile-library :is(.stp-manage,.stp-toggle){font-size:9px!important;line-height:1.25!important;padding:3px 5px!important}
+  .stp-mobile-library .stp-library-tags{gap:3px!important;max-height:84px!important}
+  .stp-mobile-library .stp-filter-tag{font-size:9px!important;line-height:1.25!important;padding:2px 5px!important}
+  .stp-mobile-library .stp-library-divider{font-size:10px!important;padding-inline:1px!important}
+  .stp-mobile-library .stp-library-note{font-size:8px!important;line-height:1.3!important}
   .icm .stp-ikarus-library-host{flex:0 0 auto;box-sizing:border-box}.icm .stp-ikarus-library-host .stp-library-tags{max-height:min(140px,22dvh)}
   .icm .stp-ikarus-card-host{width:100%;box-sizing:border-box;flex:0 0 auto;cursor:default}.icm .stp-ikarus-card-host .stp-card-extra{padding:0 2px 4px}.icm .stp-ikarus-card-host .stp-card-notes{font-size:11px;overflow-wrap:anywhere;white-space:normal;user-select:text}.icm .stp-ikarus-card-host .stp-card-notes:focus{max-height:180px;overflow:auto}.icm .stp-ikarus-card-host .stp-card-tags{overflow-wrap:anywhere;white-space:normal}
   .icm .icm-lbody{min-width:0;flex:1}.icm [data-stp-replaced-tag="true"]{display:none!important}
@@ -453,6 +460,10 @@ function setup(ctx) {
   const cardInjections = new Map;
   const libraries = new Map;
   const disposers = [ctx.dom.addStyle(CSS)];
+  const mobileLibraryMedia = window.matchMedia?.('(max-width: 600px)');
+  const onLibraryViewport = () => { for (const library of libraries.values()) library.render(); };
+  mobileLibraryMedia?.addEventListener('change', onLibraryViewport);
+  disposers.push(() => mobileLibraryMedia?.removeEventListener('change', onLibraryViewport));
   let tags = [];
   let tagOrder = [];
   let categories = [];
@@ -781,7 +792,7 @@ function setup(ctx) {
     return { updated, failed };
   };
   const openManager = () => {
-    const modal = ctx.ui.showModal({ title: "Manage tag categories · v2.5.0", width: 650, maxHeight: 780, persistent: true });
+    const modal = ctx.ui.showModal({ title: "Manage tag categories · v2.5.1", width: 650, maxHeight: 780, persistent: true });
     modal.root.innerHTML = '<div class="stp-manager"><div class="stp-manager-copy">Create categories, arrange the categories in card order, and rename tags. Tags are alphabetized inside each category. A tag color overrides its category color. Category names stay in this manager; the tag list and character cards show only tags with dividers between groups.</div><div class="stp-category-tools"><input class="stp-category-input" type="text" maxlength="64" placeholder="New category name…"><input class="stp-divider-input" type="text" maxlength="8" aria-label="Divider between tag groups" placeholder="Group divider, e.g. ♡"><button type="button" class="stp-add-button" data-action="add-category" disabled>Add category</button></div><div class="stp-manager-list"></div><div class="stp-manager-progress" aria-live="polite"></div><div class="stp-manager-actions"><button type="button" class="stp-delete-all" data-action="delete-all">Delete all tags</button><button type="button" data-action="restore-backup">Restore previous layout</button><button type="button" data-action="cancel">Cancel</button><button type="button" class="stp-save" data-action="save">Save &amp; apply</button></div></div>';
     const list = modal.root.querySelector(".stp-manager-list");
     const status = modal.root.querySelector(".stp-manager-progress");
@@ -1154,6 +1165,13 @@ function setup(ctx) {
     const controller = { root, wrapper, render() {
       if (destroyed)
         return;
+      const compact = mobileLibraryMedia?.matches ?? window.innerWidth <= 600;
+      section.classList.toggle('stp-mobile-library', compact);
+      const heading = wrapper.querySelector('.stp-library-title');
+      // Theme headings can force a large font with !important; resize only our
+      // owned heading on phones, then restore the theme on wider screens.
+      if (compact) heading.style.setProperty('font-size', '13px', 'important');
+      else heading.style.removeProperty('font-size');
       section.dataset.hidden = String(listHidden);
       toggle.textContent = listHidden ? "Show" : "Hide";
       toggle.setAttribute("aria-expanded", String(!listHidden));

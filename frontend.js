@@ -237,6 +237,9 @@ var ADD_TAG_PLACEHOLDERS = new Set([
   "添加標籤..."
 ]);
 var CSS = `
+  .icm .stp-ikarus-library-host{flex:0 0 auto;box-sizing:border-box}.icm .stp-ikarus-library-host .stp-library-tags{max-height:min(140px,22dvh)}
+  .icm .stp-ikarus-card-host{width:100%;box-sizing:border-box;flex:0 0 auto;cursor:default}.icm .stp-ikarus-card-host .stp-card-extra{padding:0 2px 4px}.icm .stp-ikarus-card-host .stp-card-notes{font-size:11px;overflow-wrap:anywhere;white-space:normal;user-select:text}.icm .stp-ikarus-card-host .stp-card-notes:focus{max-height:180px;overflow:auto}.icm .stp-ikarus-card-host .stp-card-tags{overflow-wrap:anywhere;white-space:normal}
+  .icm .icm-lbody{min-width:0;flex:1}.icm [data-stp-replaced-tag="true"]{display:none!important}
   .stp-alpha-row .stp-drag,.stp-alpha-row .stp-move{display:none}.stp-manager-row.stp-alpha-row{grid-template-columns:minmax(0,1fr) auto auto minmax(90px,125px) auto}
   @media(max-width:600px){.stp-manager-row.stp-alpha-row{grid-template-columns:minmax(70px,1fr) auto auto}.stp-manager-row.stp-alpha-row .stp-category-select,.stp-manager-row.stp-alpha-row>span:last-child{grid-column:1/-1}}
 
@@ -362,6 +365,7 @@ function validColor(value) {
 function characterIdFromCard(card) {
   const mount = card.querySelector('[data-spindle-mount="character_browser_card_actions"][data-spindle-scope]');
   return characterIdFromActionScope(mount?.dataset.spindleScope ?? "") ||
+    card.getAttribute("data-icm-id") ||
     card.getAttribute("data-character-id") ||
     card.querySelector("[data-character-id]")?.getAttribute("data-character-id") || null;
 }
@@ -407,6 +411,23 @@ function characterCardResolver(characters) {
     return byName.get(name) || undefined;
   };
 }
+// Drive Ikarus's own filter handlers so folder navigation, counts, and paging
+// continue to use its real state. Never hide cards ourselves.
+function ikarusTagState(root, tag) {
+  const key = folded(tag);
+  const chip = [...root.querySelectorAll('.icm-chips .icm-chip')].find(chip => folded(chip.firstElementChild?.textContent || '') === key);
+  return chip?.classList.contains('icm-chip-in') ? 'include' : chip?.classList.contains('icm-chip-out') ? 'exclude' : 'neutral';
+}
+function cycleIkarusTag(root, tag) {
+  const key = folded(tag);
+  const active = [...root.querySelectorAll('.icm-chips .icm-chip')].find(chip => folded(chip.firstElementChild?.textContent || '') === key);
+  if (active) { active.click(); return; }
+  const wasOpen = Boolean(root.querySelector('.icm-tagmenu'));
+  if (!wasOpen) root.querySelector('button[title="Filter by tag"]')?.click();
+  const row = [...root.querySelectorAll('.icm-tagrow')].find(row => folded(row.querySelector('.icm-tagname')?.textContent || '') === key);
+  row?.click();
+  if (!wasOpen && root.querySelector('.icm-tagmenu')) root.querySelector('button[title="Filter by tag"]')?.click();
+}
 async function fetchJson(path, init) {
   const response = await fetch(path, { credentials: "same-origin", headers: { Accept: "application/json", ...init?.body ? { "Content-Type": "application/json" } : {} }, ...init });
   if (!response.ok)
@@ -430,7 +451,7 @@ async function fetchAllCharacters() {
 function setup(ctx) {
   const pickers = new Map;
   const cardInjections = new Map;
-  let library = null;
+  const libraries = new Map;
   const disposers = [ctx.dom.addStyle(CSS)];
   let tags = [];
   let tagOrder = [];
@@ -589,6 +610,7 @@ function setup(ctx) {
     separator.style.setProperty("min-width", "1em", "important");
   };
   const clearCardInjections = () => {
+    for (const pill of document.querySelectorAll('[data-stp-replaced-tag]')) pill.removeAttribute('data-stp-replaced-tag');
     for (const wrapper of cardInjections.values()) {
       try {
         ctx.dom.uninject(wrapper);
@@ -602,7 +624,7 @@ function setup(ctx) {
       const extra = wrapper.querySelector(".stp-card-extra");
       if (extra?.dataset.stpCharacterId !== character.id)
         continue;
-      const card = info.closest('[class*="_card_"], [class*="_row_"]');
+      const card = info.closest('.icm-card[data-icm-id], .icm-lrow[data-icm-id], [class*="_card_"], [class*="_row_"]');
       if (!card || resolveCard(card)?.id !== character.id) continue;
       const notes = extra.querySelector(".stp-card-notes");
       if (!notes)
@@ -636,10 +658,12 @@ function setup(ctx) {
     const resolveCard = characterCardResolver(characters);
     const candidates = [
       ...document.querySelectorAll('[class*="_browser_"] [class*="_card_"]'),
-      ...document.querySelectorAll('[class*="_browser_"] [class*="_row_"]:not(:has([class*="_card_"]))')
+      ...document.querySelectorAll('[class*="_browser_"] [class*="_row_"]:not(:has([class*="_card_"]))'),
+      ...document.querySelectorAll('.icm .icm-card[data-icm-id], .icm .icm-lrow[data-icm-id]')
     ];
     for (const card of candidates) {
-      const info = card.querySelector('[class*="_info_"]');
+      const ikarus = card.matches('.icm-card, .icm-lrow');
+      const info = ikarus ? card.querySelector('.icm-lbody') || card : card.querySelector('[class*="_info_"]');
       const summary = resolveCard(card);
       const existing = info && cardInjections.get(info);
       if (existing && existing.querySelector(".stp-card-extra")?.dataset.stpCharacterId !== summary?.id) {
@@ -665,6 +689,16 @@ function setup(ctx) {
       const tagsHtml = groupHtml || '<span class="stp-card-empty">No tags</span>';
       const wrapper = ctx.dom.inject(info, `<div class="stp-card-extra" data-stp-character-id="${escapeHtml(character.id)}"><div class="stp-card-notes" data-loading="${String(!notesKnown)}" tabindex="0" role="region" aria-label="Creator notes for ${escapeHtml(character.name || "character")}">${notes}</div><div class="stp-card-tags">${tagsHtml}</div></div>`, "beforeend");
       wrapper.classList.add("stp-card-host");
+      if (ikarus) {
+        wrapper.classList.add("stp-ikarus-card-host");
+        wrapper.addEventListener('click', event => event.stopPropagation());
+        // Keep folder/chat metadata; replace only Ikarus's truncated tag pills.
+        const meta = card.querySelector('.icm-cmeta');
+        for (const pill of meta?.querySelectorAll('.icm-pill') || []) {
+          if ((character.tags || []).includes(pill.textContent) && pill.textContent !== character.folder)
+            pill.dataset.stpReplacedTag = 'true';
+        }
+      }
       cardInjections.set(info, wrapper);
       if (!characterDetails.has(character.id))
         loadCharacterDetail(character);
@@ -681,7 +715,7 @@ function setup(ctx) {
     tagOrder = flattenCategories(categories);
     for (const picker of pickers.values())
       picker.render();
-    library?.render();
+    for (const library of libraries.values()) library.render();
     for (const input of pickers.keys())
       applyEditorChipOrder(input);
     refreshCharacterCards();
@@ -747,7 +781,7 @@ function setup(ctx) {
     return { updated, failed };
   };
   const openManager = () => {
-    const modal = ctx.ui.showModal({ title: "Manage tag categories · v2.4.1", width: 650, maxHeight: 780, persistent: true });
+    const modal = ctx.ui.showModal({ title: "Manage tag categories · v2.5.0", width: 650, maxHeight: 780, persistent: true });
     modal.root.innerHTML = '<div class="stp-manager"><div class="stp-manager-copy">Create categories, arrange the categories in card order, and rename tags. Tags are alphabetized inside each category. A tag color overrides its category color. Category names stay in this manager; the tag list and character cards show only tags with dividers between groups.</div><div class="stp-category-tools"><input class="stp-category-input" type="text" maxlength="64" placeholder="New category name…"><input class="stp-divider-input" type="text" maxlength="8" aria-label="Divider between tag groups" placeholder="Group divider, e.g. ♡"><button type="button" class="stp-add-button" data-action="add-category" disabled>Add category</button></div><div class="stp-manager-list"></div><div class="stp-manager-progress" aria-live="polite"></div><div class="stp-manager-actions"><button type="button" class="stp-delete-all" data-action="delete-all">Delete all tags</button><button type="button" data-action="restore-backup">Restore previous layout</button><button type="button" data-action="cancel">Cancel</button><button type="button" class="stp-save" data-action="save">Save &amp; apply</button></div></div>';
     const list = modal.root.querySelector(".stp-manager-list");
     const status = modal.root.querySelector(".stp-manager-progress");
@@ -1055,6 +1089,7 @@ function setup(ctx) {
         lastLoaded = 0;
         await Promise.all([loadTags(true), loadCharacters(true)]);
         suppressLibraryReload = false;
+        if (updated) for (const root of document.querySelectorAll('.icm')) root.querySelector('button[title="Reload the library"]')?.click();
         if (failed) {
           status.textContent = `Changes saved. Updated ${updated} characters; ${failed} could not be updated.`;
           status.dataset.error = "true";
@@ -1098,19 +1133,21 @@ function setup(ctx) {
       });
     });
   };
-  const mountLibrary = (root, nativeRoot) => {
-    if (library?.root === root && library.wrapper.isConnected)
+  const mountLibrary = (root, nativeRoot, ikarus = false) => {
+    const library = libraries.get(root);
+    if (library?.wrapper.isConnected)
       return;
     library?.destroy();
     const wrapper = ctx.dom.inject(nativeRoot, '<section class="stp-library" aria-label="Character tag list"><div class="stp-library-head"><span class="stp-library-title">Tag list</span><span class="stp-library-actions"><button type="button" class="stp-toggle">Hide</button><button type="button" class="stp-manage">Manage tags</button></span></div><div class="stp-library-tags"></div><div class="stp-library-note">Click a tag to include, exclude, then clear its character filter.</div></section>', "afterend");
     wrapper.classList.add("stp-library-host");
+    if (ikarus) wrapper.classList.add('stp-ikarus-library-host');
     const list = wrapper.querySelector(".stp-library-tags");
     const section = wrapper.querySelector(".stp-library");
     const toggle = wrapper.querySelector(".stp-toggle");
     wrapper.querySelector(".stp-manage").addEventListener("click", openManager);
     toggle.addEventListener("click", () => {
       listHidden = !listHidden;
-      controller.render();
+      for (const library of libraries.values()) library.render();
       saveHidden();
     });
     let destroyed = false;
@@ -1138,13 +1175,14 @@ function setup(ctx) {
           const chip = document.createElement("button");
           chip.type = "button";
           chip.className = "stp-filter-tag";
-          chip.dataset.state = "neutral";
+          chip.dataset.state = ikarus ? ikarusTagState(root, tag) : "neutral";
+          chip.setAttribute('aria-pressed', String(chip.dataset.state !== 'neutral'));
           chip.textContent = tag;
           chip.title = `${count} character${count === 1 ? "" : "s"} · click to cycle filter`;
           const color = colorForTag(tag, category);
           if (color)
             chip.style.setProperty("--stp-tag-color", color);
-          chip.addEventListener("click", () => cycleNativeTag(nativeRoot, tag, chip));
+          chip.addEventListener("click", () => ikarus ? cycleIkarusTag(root, tag) : cycleNativeTag(nativeRoot, tag, chip));
           list.appendChild(chip);
         });
       });
@@ -1159,10 +1197,10 @@ function setup(ctx) {
         return;
       destroyed = true;
       ctx.dom.uninject(wrapper);
-      if (library === controller)
-        library = null;
+      if (libraries.get(root) === controller)
+        libraries.delete(root);
     } };
-    library = controller;
+    libraries.set(root, controller);
     controller.render();
   };
   const suggestionControls = new Map, suggestionRequests = new Map;
@@ -1758,8 +1796,8 @@ function setup(ctx) {
     for (const [input, controller] of [...pickers])
       if (!input.isConnected || !controller.wrapper.isConnected)
         controller.destroy();
-    if (library && (!library.root.isConnected || !library.wrapper.isConnected))
-      library.destroy();
+    for (const library of [...libraries.values()])
+      if (!library.root.isConnected || !library.wrapper.isConnected) library.destroy();
     for (const input of document.querySelectorAll('input[type="text"][placeholder]'))
       if (isTagInput(input))
         mountPicker(input);
@@ -1769,6 +1807,10 @@ function setup(ctx) {
       const nativeTags = [...browser.children].find((child) => !child.hasAttribute("data-spindle-ext") && Boolean(child.querySelector(":scope > button svg.lucide-chevron-down")));
       if (nativeTags)
         mountLibrary(drawer, nativeTags);
+    }
+    for (const root of document.querySelectorAll('.icm')) {
+      const tools = root.querySelector(':scope > .icm-tools');
+      if (tools && root.querySelector('.icm-search')) mountLibrary(root, tools, true);
     }
     renderCharacterCards();
   };
@@ -1781,9 +1823,15 @@ function setup(ctx) {
   const observer = new MutationObserver(queueScan);
   observer.observe(document.body, {
     childList: true, subtree: true, attributes: true,
-    attributeFilter: ["data-spindle-scope", "data-character-id", "src", "data-src", "alt"]
+    attributeFilter: ["data-spindle-scope", "data-character-id", "data-icm-id", "src", "data-src", "alt"]
   });
   disposers.push(() => observer.disconnect());
+  const onIkarusReload = event => {
+    if (event.target.closest?.('.icm button[title="Reload the library"]'))
+      Promise.all([loadTags(true), loadCharacters(true)]).catch(() => {});
+  };
+  document.addEventListener('click', onIkarusReload, true);
+  disposers.push(() => document.removeEventListener('click', onIkarusReload, true));
   for (const event of ["CHARACTER_CREATED", "CHARACTER_EDITED", "CHARACTER_DELETED", "CHARACTER_DUPLICATED", "CHARACTER_LIBRARY_CHANGED", "CHAT_SWITCHED"])
     disposers.push(ctx.events.on(event, () => {
       if (suppressLibraryReload)
@@ -1801,7 +1849,7 @@ function setup(ctx) {
     characterDataRevision += 1;
     observer.disconnect();
     clearCardInjections();
-    library?.destroy();
+    for (const library of [...libraries.values()]) library.destroy();
     for (const controller of [...pickers.values()])
       controller.destroy();
     for (const dispose of disposers.reverse()) {

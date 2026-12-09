@@ -16,7 +16,7 @@ function deferred() {
   return { promise, resolve };
 }
 async function settle() { await tick(); await tick(); }
-async function harness(characters, html, detail = id => ({ ...characters.find(item => item.id === id), creator_notes: `Notes ${id}` })) {
+async function harness(characters, html, detail = id => ({ ...characters.find(item => item.id === id), creator_notes: `Notes ${id}` }), settings = {}) {
   const { document, window } = parseHTML(`<html><body><div class="_browser_test">${html}</div></body></html>`);
   Object.defineProperty(document, 'baseURI', { value: 'http://lumiverse.test/' });
   const events = new Map(), requests = [];
@@ -30,16 +30,17 @@ async function harness(characters, html, detail = id => ({ ...characters.find(it
     fetch: async path => {
       requests.push(path);
       let body;
-      if (path === '/api/v1/characters/tags') body = [];
+      if (path === '/api/v1/characters/tags') body = [...new Set(characters.flatMap(c => c.tags))].map(tag => ({tag, count: characters.filter(c => c.tags.includes(tag)).length}));
       else if (path.startsWith('/api/v1/characters?')) body = { data: characters, total: characters.length };
       else if (path.startsWith('/api/v1/characters/')) body = await detail(decodeURIComponent(path.split('/').at(-1)));
       else throw Error(`Unexpected request: ${path}`);
       return { ok: true, json: async () => body };
     },
     ctx: {
+      settings: { get: async key => settings[key], set: async (key, value) => { settings[key] = value; } },
       dom: {
         addStyle: () => () => {},
-        inject(target, html) { const wrapper = document.createElement('div'); wrapper.dataset.spindleExt = 'shared_tag_picker'; wrapper.innerHTML = html; target.append(wrapper); return wrapper; },
+        inject(target, html, position) { const wrapper = document.createElement('div'); wrapper.dataset.spindleExt = 'shared_tag_picker'; wrapper.innerHTML = html; target.insertAdjacentElement(position, wrapper); return wrapper; },
         uninject: wrapper => wrapper.remove(),
       },
       events: { on(type, fn) { events.set(type, fn); return () => events.delete(type); } },
@@ -62,6 +63,65 @@ test('same-name cards load separate creator notes by character ID', async () => 
   assert.ok(h.requests.includes('/api/v1/characters/a'));
   assert.ok(h.requests.includes('/api/v1/characters/b'));
   h.destroy();
+});
+
+function ikarusCard(id, list = false) {
+  return list ? `<div class="icm-lrow" data-icm-id="${id}"><div class="icm-lbody"><div class="icm-lname">Alex</div></div></div>` : `<div class="icm-card" data-icm-id="${id}"><div class="icm-thumb"></div><div class="icm-cname">Alex</div><div class="icm-cmeta"><span class="icm-pill">Angst</span></div></div>`;
+}
+for (const list of [false, true]) test(`Ikarus ${list ? 'list rows' : 'cards'} use stable IDs, plain creator notes, categorized colors, and no duplicate injections`, async () => {
+  const records = [summary('a', {tags: ['Yandere','Angst']}), summary('b', {tags:['Angst']})];
+  const settings = {'tags:categories': [{id:'genre',name:'Genre',tags:['Angst'],color:'#aabbcc'},{id:'type',name:'Character Type',tags:['Yandere'],color:'#112233'}]};
+  const h = await harness(records, `<div class="icm">${ikarusCard('a',list)}${ikarusCard('b',list)}</div>`, id => ({id,creator_notes:`<b>Notes ${id}</b> **plain**`}), settings);
+  assert.deepEqual(h.notes(), ['Notes a plain','Notes b plain']);
+  assert.equal(h.document.querySelector('.stp-card-tag').getAttribute('style'),'--stp-tag-color:#aabbcc');
+  assert.equal(h.document.querySelectorAll('.stp-card-divider').length,1);
+  await h.changed(); await h.changed();
+  assert.equal(h.document.querySelectorAll('.stp-card-extra').length,2);
+  h.document.querySelector('.icm').innerHTML = ikarusCard('b',list);
+  await h.changed();
+  assert.deepEqual(h.notes(),['Notes b plain']);
+  assert.equal(h.requests.filter(path=>path==='/api/v1/characters/b').length,1,'panel repaint uses cached details');
+  h.destroy();
+  assert.equal(h.document.querySelectorAll('.stp-card-extra, [data-stp-replaced-tag]').length,0);
+});
+
+test('Ikarus reused card ID never accepts a late same-name creator note', async () => {
+  const pending = deferred();
+  const h = await harness([summary('a'),summary('b')], `<div class="icm">${ikarusCard('a')}</div>`, id=>id==='a'?pending.promise:{id,creator_notes:'Notes B'});
+  h.document.querySelector('[data-icm-id]').dataset.icmId='b';
+  await h.changed();
+  pending.resolve({id:'a',creator_notes:'Wrong A'}); await settle();
+  assert.deepEqual(h.notes(),['Notes B']);
+  h.destroy();
+});
+
+test('Ikarus library survives toolbar rebuilds and settings without accumulating headers', async () => {
+  const toolbar = '<div class="icm-toolbar"><input type="search" class="icm-search"></div><div class="icm-tools"></div>';
+  const h = await harness([summary('a', {tags:['Angst']})], `<div class="icm">${toolbar}${ikarusCard('a')}</div>`);
+  for (let i=0;i<5;i++) {
+    h.document.querySelector('.icm').innerHTML=toolbar+ikarusCard('a'); await h.changed();
+    assert.equal(h.document.querySelectorAll('.stp-library').length,1);
+    assert.equal(h.document.querySelector('.stp-filter-tag').textContent,'Angst');
+  }
+  h.document.querySelector('.icm').innerHTML='<div class="icm-settingshead">Settings</div>'; await h.changed();
+  assert.equal(h.document.querySelectorAll('.stp-library').length,0);
+  h.document.querySelector('.icm').innerHTML=toolbar+ikarusCard('a'); await h.changed();
+  assert.equal(h.document.querySelectorAll('.stp-library').length,1);
+  h.destroy();
+  assert.equal(h.document.querySelectorAll('.stp-library').length,0);
+});
+
+test('native and Ikarus libraries coexist and share the Hide/Show preference', async () => {
+  const native='<div data-spindle-drawer-tab="characters"><div><div><button><svg class="lucide-chevron-down"></svg></button></div></div></div>';
+  const ikarus='<div class="icm"><div class="icm-toolbar"><input type="search" class="icm-search"></div><div class="icm-tools"></div></div>';
+  const h=await harness([summary('a',{tags:['Angst']})],native+ikarus);
+  assert.equal(h.document.querySelectorAll('.stp-library').length,2);
+  h.document.querySelector('.stp-toggle').click();
+  assert.deepEqual([...h.document.querySelectorAll('.stp-library')].map(e=>e.dataset.hidden),['true','true']);
+  await h.changed();
+  assert.equal(h.document.querySelectorAll('.stp-library').length,2);
+  h.destroy();
+  assert.equal(h.document.querySelectorAll('.stp-library').length,0);
 });
 
 test('list rows with duplicate names resolve unique original and cropped image IDs', async () => {

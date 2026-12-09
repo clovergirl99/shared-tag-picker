@@ -1,5 +1,16 @@
 # Shared Tag Picker
 
+## v2.5.0 — Ikarus Character Manager compatibility
+
+Enable Shared Tag Picker alongside [Ikarus Character Manager](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-). Its Characters panel now gets the same **Tag list**, **Hide/Show**, and **Manage tags** controls, using your existing categories, colors, alphabetical tags, and category dividers. No settings transfer or Ikarus fork is needed.
+
+Click a tag to include it, click again to exclude it, and again to clear. These chips operate Ikarus's own filters, so folder navigation, paging, and native filter controls stay in sync. Changes made through Manage tags refresh Ikarus's library when character tags change. Its reload button also refreshes Shared Tag Picker's cached card details.
+
+Creator-note previews and categorized tags appear in Ikarus **grid, small-tile, and list** views. Notes are plain text, with HTML and Markdown removed from the preview only. Tap or focus a note to read its expanded text. Duplicate character names are resolved by Ikarus's character ID. Existing folder and chat metadata is retained; redundant native tag pills are hidden while this extension is enabled.
+
+The adapter survives Ikarus panel rebuilds, search, view changes, and its settings screen, and removes its injected UI on disable. AI Suggest tags remains available in Lumiverse's character editor. Tested against Ikarus v2.6.1 at phone and desktop widths using its checked-in frontend bundle.
+
+
 
 
 An independent, unofficial extension compatible with Lumiverse.

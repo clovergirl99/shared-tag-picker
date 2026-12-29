@@ -37,8 +37,11 @@ const server=http.createServer(async(req,res)=>{
     const field=page.getByRole('textbox',{name:'Card description',exact:true});await field.waitFor();
     await page.waitForFunction(()=>document.querySelectorAll('.stp-card-notes[data-loading="false"]').length===2);
     const style=await page.locator('[data-stp-character-id="a"] .stp-card-notes').evaluate(node=>({font:getComputedStyle(node).fontSize,color:getComputedStyle(node).color}));
-    await field.fill('A custom card summary');await page.locator('.stp-card-description-actions button').click();
-    await page.waitForFunction(()=>document.querySelector('[data-stp-character-id="a"] .stp-card-notes')?.textContent==='A custom card summary');
+    await field.fill('First paragraph.\n\nSecond paragraph.');await page.locator('.stp-card-description-actions button').click();
+    await page.waitForFunction(()=>document.querySelector('[data-stp-character-id="a"] .stp-card-notes')?.textContent==='First paragraph.\n\nSecond paragraph.');
+    await page.addStyleTag({content:'.stp-card-notes{white-space:normal!important}'});
+    const paragraphLayout=await page.locator('[data-stp-character-id="a"] .stp-card-notes').evaluate(node=>({space:getComputedStyle(node).whiteSpace,height:node.getBoundingClientRect().height,line:parseFloat(getComputedStyle(node).lineHeight)}));
+    assert.equal(paragraphLayout.space,'pre-wrap');assert.ok(paragraphLayout.height>=paragraphLayout.line*2.9,'blank line separates the visible paragraphs');
     assert.equal(cards.a.creator_notes,'Original notes A');assert.equal(cards.a.extensions.unrelated.keep,true);
     assert.deepEqual(await page.locator('[data-stp-character-id="a"] .stp-card-notes').evaluate(node=>({font:getComputedStyle(node).fontSize,color:getComputedStyle(node).color})),style);
     assert.equal(await page.locator('[data-stp-character-id="b"] .stp-card-notes').textContent(),'Original notes B');
@@ -46,7 +49,7 @@ const server=http.createServer(async(req,res)=>{
     await page.waitForFunction(()=>document.querySelector('[data-stp-character-id="b"] .stp-card-notes')?.textContent==='B description');
     assert.equal(cards.b.extensions.shared_tag_picker.other,'keep');
     await page.evaluate(()=>window.closeEditor());await page.waitForFunction(()=>!document.querySelector('.stp-card-description-field'));
-    await page.evaluate(()=>window.openEditor('a'));await field.waitFor();assert.equal(await field.inputValue(),'A custom card summary');
+    await page.evaluate(()=>window.openEditor('a'));await field.waitFor();assert.equal(await field.inputValue(),'First paragraph.\n\nSecond paragraph.');
     await field.fill('');await page.locator('.stp-card-description-actions button').click();
     await page.waitForFunction(()=>document.querySelector('[data-stp-character-id="a"] .stp-card-notes')?.textContent==='Original notes A');
     assert.equal(await field.evaluate(node=>node.getBoundingClientRect().right<=window.innerWidth),true);

@@ -1,5 +1,9 @@
 # Shared Tag Picker
 
+## v2.6.1 — visible paragraph breaks
+
+Creator Notes and custom Card description previews now render line breaks and blank paragraph lines instead of collapsing them into a single paragraph. Existing fonts, colors, card layout and preview limits remain in place.
+
 ## v2.6.0 — separate card descriptions
 
 The character editor's **Identity** page now has a **Card description** field below Creator Notes. It saves with the character, independently of Creator Notes and prompt fields. Type your own summary for the character list; leave it blank to keep the original Creator Notes preview. Changes autosave, with a Save button and visible save status for retries.

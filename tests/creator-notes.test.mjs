@@ -16,9 +16,10 @@ function deferred() {
   return { promise, resolve };
 }
 async function settle() { await tick(); await tick(); }
-async function harness(characters, html, detail = id => ({ ...characters.find(item => item.id === id), creator_notes: `Notes ${id}` }), settings = {}) {
+async function harness(characters, html, detail = id => ({ ...characters.find(item => item.id === id), creator_notes: `Notes ${id}` }), settings = {}, editor) {
   const { document, window } = parseHTML(`<html><body><div class="_browser_test">${html}</div></body></html>`);
   Object.defineProperty(document, 'baseURI', { value: 'http://lumiverse.test/' });
+  window.setTimeout = setTimeout; window.clearTimeout = clearTimeout;
   const events = new Map(), requests = [];
   let observer;
   const context = {
@@ -37,6 +38,7 @@ async function harness(characters, html, detail = id => ({ ...characters.find(it
       return { ok: true, json: async () => body };
     },
     ctx: {
+      ui: { characterEditor: editor },
       settings: { get: async key => settings[key], set: async (key, value) => { settings[key] = value; } },
       dom: {
         addStyle: () => () => {},
@@ -51,11 +53,97 @@ async function harness(characters, html, detail = id => ({ ...characters.find(it
   await settle();
   return {
     document, requests, destroy,
+    window,
     notes: () => [...document.querySelectorAll('.stp-card-notes')].map(item => item.textContent),
     changed: async () => { observer(); await settle(); },
     edited: async () => { events.get('CHARACTER_EDITED')(); await settle(); },
   };
 }
+
+test('custom card descriptions reuse the notes markup and keep creator notes unchanged', async () => {
+  const records = [summary('a'), summary('b')];
+  const details = {
+    a: { id: 'a', creator_notes: 'Original author notes', extensions: { shared_tag_picker: { card_description: '<b>My card blurb</b> **here**' } } },
+    b: { id: 'b', creator_notes: 'Notes B' },
+  };
+  const h = await harness(records, card({id:'a'}) + card({id:'b'}), id => details[id]);
+  assert.deepEqual(h.notes(), ['My card blurb here', 'Notes B']);
+  assert.equal(details.a.creator_notes, 'Original author notes');
+  assert.equal(h.document.querySelectorAll('.stp-card-extra .stp-card-notes').length, 2);
+  h.destroy();
+});
+
+function editorFixture() {
+  let state = {open:true,characterId:'a',activeTabId:'identity',extensions:{unrelated:{keep:true},shared_tag_picker:{another:'keep',card_description:'Existing blurb'}}};
+  let listener, flushes = 0, failure = false;
+  return {
+    api: {
+      getState: () => state,
+      onChange(fn) { listener = fn; return () => { listener = null; }; },
+      updateExtensions(fn) { state = {...state,extensions:fn(state.extensions)}; listener?.(state); },
+      async flush() { flushes++; if (failure) throw new Error('Offline'); },
+    },
+    change(next) { state = {...state,...next}; listener?.(state); },
+    state: () => state,
+    flushes: () => flushes,
+    fail: value => { failure=value; },
+  };
+}
+const identityEditorHtml = '<div><div class="_tabs_test"><span data-spindle-mount="character_editor_tab" data-spindle-scope="character-editor:a:tab"></span></div><div class="_tabContent_test"><div class="_fieldGroup_test"><span class="_fieldLabel_test">Creator Notes</span><span class="_fieldHelper_test">Original helper</span><textarea class="_fieldTextarea_test">Original creator notes</textarea></div></div></div>';
+
+test('Identity field saves only its namespaced extension field, refreshes previews and reopens', async () => {
+  const editor = editorFixture();
+  const records = [summary('a')];
+  const h = await harness(records, identityEditorHtml+card({id:'a'}), () => ({...records[0],creator_notes:'Original creator notes',extensions:editor.state().extensions}), {}, editor.api);
+  const input = h.document.querySelector('.stp-card-description-input');
+  assert.equal(input.value, 'Existing blurb');
+  assert.ok(input.classList.contains('_fieldTextarea_test'));
+  input.value = 'My new preview';
+  input.dispatchEvent(new h.window.Event('input'));
+  input.dispatchEvent(new h.window.Event('blur'));
+  await settle();
+  assert.deepEqual(structuredClone(editor.state().extensions),{unrelated:{keep:true},shared_tag_picker:{another:'keep',card_description:'My new preview'}});
+  assert.equal(h.document.querySelector('textarea:not(.stp-card-description-input)').value, 'Original creator notes');
+  assert.deepEqual(h.notes(), ['My new preview']);
+  assert.equal(h.document.querySelector('.stp-card-description-actions [role="status"]').textContent,'Saved');
+  await h.changed(); await h.changed();
+  assert.equal(h.document.querySelectorAll('.stp-card-description-input').length,1);
+  editor.change({activeTabId:'core'}); await settle();
+  assert.equal(h.document.querySelectorAll('.stp-card-description-input').length,0);
+  editor.change({activeTabId:'identity'}); await settle();
+  assert.equal(h.document.querySelector('.stp-card-description-input').value,'My new preview');
+  input.value = 'stale'; // An old detached field cannot mutate the next character.
+  editor.change({characterId:'b',extensions:{}}); await settle();
+  input.dispatchEvent(new h.window.Event('blur')); await settle();
+  assert.deepEqual(editor.state().extensions,{});
+  h.destroy();
+  assert.equal(h.document.querySelectorAll('.stp-card-description-field').length,0);
+});
+
+test('blank description restores Creator Notes; failed saves can be retried', async () => {
+  const editor = editorFixture();
+  const h = await harness([summary('a')],identityEditorHtml+card({id:'a'}),()=>({id:'a',creator_notes:'Original notes',extensions:editor.state().extensions}),{},editor.api);
+  const input=h.document.querySelector('.stp-card-description-input');
+  editor.fail(true);
+  input.value='';input.dispatchEvent(new h.window.Event('input'));input.dispatchEvent(new h.window.Event('blur'));await settle();
+  assert.match(h.document.querySelector('.stp-card-description-actions [role="status"]').textContent,/Could not save/);
+  editor.fail(false);h.document.querySelector('.stp-card-description-actions button').click();await settle();
+  assert.equal(h.document.querySelector('.stp-card-description-actions [role="status"]').textContent,'Saved');
+  assert.deepEqual(h.notes(),['Original notes']);
+  assert.ok(editor.flushes()>=2);
+  h.destroy();
+});
+
+test('a pending old detail response cannot replace a newly saved card description', async () => {
+  const editor=editorFixture(), pending=deferred();
+  let calls=0;
+  const h=await harness([summary('a')],identityEditorHtml+card({id:'a'}),()=>++calls===1?pending.promise:{id:'a',creator_notes:'Author notes',extensions:editor.state().extensions},{},editor.api);
+  const input=h.document.querySelector('.stp-card-description-input');
+  input.value='Newest preview';input.dispatchEvent(new h.window.Event('input'));input.dispatchEvent(new h.window.Event('blur'));await settle();
+  pending.resolve({id:'a',creator_notes:'Old author notes',extensions:{}});await settle();
+  assert.deepEqual(h.notes(),['Newest preview']);
+  h.destroy();
+});
 
 test('same-name cards load separate creator notes by character ID', async () => {
   const h = await harness([summary('a'), summary('b')], card({ id: 'a' }) + card({ id: 'b' }));

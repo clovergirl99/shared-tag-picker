@@ -1,9 +1,9 @@
 {
-  "version": "2.5.1",
+  "version": "2.6.0",
   "name": "Shared Tag Picker",
   "identifier": "shared_tag_picker",
   "author": "Lumiverse community extension",
-  "description": "Categorized shared tags, creator-note previews, and selectable AI tag suggestions from complete character cards. An independent, unofficial extension compatible with Lumiverse.",
+  "description": "Categorized shared tags, custom card descriptions, creator-note previews, and selectable AI tag suggestions from complete character cards. An independent, unofficial extension compatible with Lumiverse.",
   "permissions": [
     "generation",
     "characters"

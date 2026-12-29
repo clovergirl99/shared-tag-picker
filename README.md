@@ -1,5 +1,11 @@
 # Shared Tag Picker
 
+## v2.6.0 — separate card descriptions
+
+The character editor's **Identity** page now has a **Card description** field below Creator Notes. It saves with the character, independently of Creator Notes and prompt fields. Type your own summary for the character list; leave it blank to keep the original Creator Notes preview. Changes autosave, with a Save button and visible save status for retries.
+
+Descriptions use the same `.stp-card-notes` element inside `.stp-card-extra`, including Native Character Manager and Ikarus views. Existing themes keep their current card-preview styling. HTML and Markdown are stripped from the preview only. Each description is stored under that character's `extensions.shared_tag_picker.card_description`, preserving other extension data and keeping same-name characters separate.
+
 ## v2.5.1 — compact mobile Tag list
 
 At widths of 600px and below, the Tag list uses a smaller heading, action buttons, tag chips, padding, and spacing. Longer lists scroll within a shorter area. The desktop presentation is restored when the viewport widens, including custom-theme heading sizes. This applies to the native library, Ikarus, and Native Character Manager.

@@ -366,6 +366,17 @@ function creatorNotesPlainText(value) {
   return text.replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ")
     .replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
+function cardDescriptionValue(character) {
+  const custom = character.extensions?.shared_tag_picker?.card_description;
+  return typeof custom === 'string' && custom.trim() ? custom : character.creator_notes;
+}
+function withCardDescription(extensions, value) {
+  const own = extensions.shared_tag_picker;
+  return { ...extensions, shared_tag_picker: {
+    ...(own && typeof own === 'object' && !Array.isArray(own) ? own : {}),
+    card_description: value,
+  } };
+}
 function validColor(value) {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 }
@@ -640,8 +651,10 @@ function setup(ctx) {
       const notes = extra.querySelector(".stp-card-notes");
       if (!notes)
         continue;
-      notes.textContent = error ? "Creator notes unavailable" : creatorNotesPlainText(character.creator_notes) || "No creator notes";
-      notes.dataset.loading = "false";
+      const value = cardDescriptionValue(character);
+      notes.textContent = typeof value === 'string' ? creatorNotesPlainText(value) || "No creator notes" : error ? "Creator notes unavailable" : "Loading creator notes…";
+      notes.setAttribute('aria-label', `Card description for ${character.name || 'character'}`);
+      notes.dataset.loading = String(typeof value !== 'string' && !error);
     }
   };
   const loadCharacterDetail = (summary) => {
@@ -649,13 +662,13 @@ function setup(ctx) {
       return;
     const revision = characterDataRevision;
     const request = fetchJson(`/api/v1/characters/${encodeURIComponent(summary.id)}`).then((detail) => {
-      if (disposed || revision !== characterDataRevision) return;
+      if (disposed || revision !== characterDataRevision || characterDetailLoads.get(summary.id) !== request) return;
       if (detail?.id !== summary.id) throw new Error("Character detail ID did not match the requested card");
       const complete = { ...summary, ...detail };
       characterDetails.set(summary.id, complete);
       updateInjectedCreatorNotes(complete);
     }).catch(() => {
-      if (!disposed && revision === characterDataRevision)
+      if (!disposed && revision === characterDataRevision && characterDetailLoads.get(summary.id) === request)
         updateInjectedCreatorNotes(summary, typeof summary.creator_notes !== "string");
     }).finally(() => {
       if (characterDetailLoads.get(summary.id) === request) characterDetailLoads.delete(summary.id);
@@ -695,10 +708,10 @@ function setup(ctx) {
         }).join('<span aria-hidden="true"> · </span>');
         return `${separator}<span class="stp-card-group">${tagHtml}</span>`;
       }).join("");
-      const notesKnown = typeof character.creator_notes === "string";
-      const notes = escapeHtml(notesKnown ? creatorNotesPlainText(character.creator_notes) || "No creator notes" : "Loading creator notes…");
+      const notesKnown = typeof cardDescriptionValue(character) === "string";
+      const notes = escapeHtml(notesKnown ? creatorNotesPlainText(cardDescriptionValue(character)) || "No creator notes" : "Loading creator notes…");
       const tagsHtml = groupHtml || '<span class="stp-card-empty">No tags</span>';
-      const wrapper = ctx.dom.inject(info, `<div class="stp-card-extra" data-stp-character-id="${escapeHtml(character.id)}"><div class="stp-card-notes" data-loading="${String(!notesKnown)}" tabindex="0" role="region" aria-label="Creator notes for ${escapeHtml(character.name || "character")}">${notes}</div><div class="stp-card-tags">${tagsHtml}</div></div>`, "beforeend");
+      const wrapper = ctx.dom.inject(info, `<div class="stp-card-extra" data-stp-character-id="${escapeHtml(character.id)}"><div class="stp-card-notes" data-loading="${String(!notesKnown)}" tabindex="0" role="region" aria-label="Card description for ${escapeHtml(character.name || "character")}">${notes}</div><div class="stp-card-tags">${tagsHtml}</div></div>`, "beforeend");
       wrapper.classList.add("stp-card-host");
       if (ikarus) {
         wrapper.classList.add("stp-ikarus-card-host");
@@ -1232,6 +1245,100 @@ function setup(ctx) {
     const id = mounts[0].dataset.spindleScope?.match(/^character-editor:(.+):tab$/)?.[1];
     return id && id !== 'none' ? id : null;
   };
+  let cardDescriptionControl = null;
+  const mountCardDescriptionField = () => {
+    const editor = ctx.ui?.characterEditor;
+    const state = editor?.getState?.();
+    if (!state?.open || state.activeTabId !== 'identity' || !state.characterId || !editor.updateExtensions || !editor.flush) {
+      cardDescriptionControl?.destroy();
+      return;
+    }
+    const mount = [...document.querySelectorAll('[data-spindle-mount="character_editor_tab"][data-spindle-scope]')]
+      .find(node => node.dataset.spindleScope === `character-editor:${state.characterId}:tab`);
+    const content = mount?.parentElement?.nextElementSibling;
+    const original = content?.querySelector('textarea:not(.stp-card-description-input)');
+    const group = original?.closest('[class*="_fieldGroup_"]');
+    if (!group) { cardDescriptionControl?.destroy(); return; }
+    if (cardDescriptionControl?.id === state.characterId && cardDescriptionControl.wrapper.isConnected) {
+      cardDescriptionControl.sync(state);
+      return;
+    }
+    cardDescriptionControl?.destroy();
+    const id = state.characterId;
+    const wrapper = ctx.dom.inject(group, '<label class="stp-card-description-label">Card description</label><span class="stp-card-description-help">Shown on character cards only. Leave blank to use Creator Notes.</span><textarea class="stp-card-description-input" rows="4" aria-label="Card description" placeholder="Text to show on character cards…"></textarea><div class="stp-card-description-actions"><button type="button">Save</button> <span role="status" aria-live="polite"></span></div>', 'afterend');
+    wrapper.className = group.className + ' stp-card-description-field';
+    const input = wrapper.querySelector('textarea');
+    const label = wrapper.querySelector('label');
+    const help = wrapper.querySelector('.stp-card-description-help');
+    label.className += ' ' + (group.querySelector('[class*="_fieldLabel_"]')?.className || '');
+    help.className += ' ' + (group.querySelector('[class*="_fieldHelper_"]')?.className || '');
+    input.className += ' ' + original.className;
+    input.style.width = '100%'; input.style.boxSizing = 'border-box';
+    input.title = 'Card description';
+    input.value = typeof state.extensions?.shared_tag_picker?.card_description === 'string' ? state.extensions.shared_tag_picker.card_description : '';
+    label.addEventListener('click', () => input.focus());
+    const status = wrapper.querySelector('[role="status"]'), saveButton = wrapper.querySelector('button');
+    let dirty = false, destroyed = false, timer, sequence = 0;
+    const active = () => !disposed && !destroyed && editor.getState().open && editor.getState().characterId === id;
+    const save = async () => {
+      window.clearTimeout(timer);
+      if (!dirty || !active()) return;
+      const version = sequence, value = input.value;
+      status.textContent = 'Saving…';
+      try {
+        // Use the native editor's atomic draft pipeline; never overwrite its
+        // other extension fields or send this display text as Creator Notes.
+        editor.updateExtensions(ext => withCardDescription(ext, value));
+        await editor.flush();
+        if (!active() || version !== sequence) return;
+        dirty = false;
+        status.textContent = 'Saved';
+        const previous = characterDetails.get(id) || characters.find(character => character.id === id);
+        if (previous) {
+          const complete = { ...previous, extensions: withCardDescription(previous.extensions || {}, value) };
+          characterDetailLoads.delete(id);
+          if (typeof previous.creator_notes === 'string') characterDetails.set(id, complete);
+          else {
+            characterDetails.delete(id);
+            loadCharacterDetail(complete);
+          }
+          updateInjectedCreatorNotes(complete);
+        }
+      } catch (error) {
+        if (active() && version === sequence) status.textContent = 'Could not save. Click Save to retry. ' + (error?.message || error);
+      }
+    };
+    input.addEventListener('input', () => {
+      dirty = true; sequence++;
+      if (!active()) return;
+      try {
+        // Hand every keystroke to the host so closing/switching tabs still
+        // uses its normal save-on-close behavior.
+        editor.updateExtensions(ext => withCardDescription(ext, input.value));
+        status.textContent = 'Saving…';
+        window.clearTimeout(timer); timer = window.setTimeout(save, 500);
+      } catch (error) { status.textContent = 'Could not save. ' + (error?.message || error); }
+    });
+    input.addEventListener('blur', save);
+    saveButton.addEventListener('click', save);
+    const control = {
+      id, wrapper,
+      sync(next) {
+        if (dirty || document.activeElement === input) return;
+        const value = next.extensions?.shared_tag_picker?.card_description;
+        input.value = typeof value === 'string' ? value : '';
+      },
+      destroy() {
+        if (destroyed) return;
+        destroyed = true; window.clearTimeout(timer);
+        ctx.dom.uninject(wrapper);
+        if (cardDescriptionControl === control) cardDescriptionControl = null;
+      },
+    };
+    cardDescriptionControl = control;
+  };
+  if (ctx.ui?.characterEditor?.onChange) disposers.push(ctx.ui.characterEditor.onChange(() => queueScan()));
+  disposers.push(() => cardDescriptionControl?.destroy());
   const waitSuggestion = ms => new Promise(resolve => window.setTimeout(resolve, ms));
   const suggestionRequest = (action, data = {}) => {
     if (!ctx.sendToBackend || !ctx.onBackendMessage) return Promise.reject(new Error('Update and enable Shared Tag Picker with its generation permission first.'));
@@ -1810,6 +1917,7 @@ function setup(ctx) {
   };
   const scan = () => {
     scanQueued = false;
+    mountCardDescriptionField();
     for (const [input, control] of [...suggestionControls]) if (!input.isConnected || !control.wrapper.isConnected) control.destroy();
     for (const [input, controller] of [...pickers])
       if (!input.isConnected || !controller.wrapper.isConnected)

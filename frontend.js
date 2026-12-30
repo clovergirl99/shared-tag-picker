@@ -1236,6 +1236,12 @@ function setup(ctx) {
     controller.render();
   };
   const suggestionControls = new Map, suggestionRequests = new Map;
+  const forceBudgetSetting = 'suggestions:forceThinkingBudgetOne';
+  let forceThinkingBudgetOne = false;
+  let forceBudgetWrite = Promise.resolve();
+  const forceBudgetReady = readSetting(forceBudgetSetting).then(value => {
+    forceThinkingBudgetOne = (value ?? readLocalJson(forceBudgetSetting, false)) === true;
+  });
   let suggestionSequence = 0, lastEditorEdit = 0;
   const suggestionChannel = 'shared-tag-picker:suggestions:v1';
   const currentEditorCharacter = () => {
@@ -1425,6 +1431,7 @@ function setup(ctx) {
     const openSuggestions = async () => {
       if (busy || activeModal) return;
       const id = currentEditorCharacter(); if (!id) return;
+      await forceBudgetReady;
       ensure(id); if (!categories.length) await loadTags(); ensure(id);
       if (!categories.some(category => !isMainSuggestionCategory(category))) { status.textContent = 'Create a category other than Main in Manage tags first.'; return; }
       const modal = ctx.ui.showModal({ title: 'Suggest character tags', width: 600, maxHeight: 760, persistent: true });
@@ -1435,6 +1442,30 @@ function setup(ctx) {
       reasoningInfo.className = 'stp-suggestion-copy stp-suggestion-reasoning';
       reasoningInfo.textContent = 'Reasoning follows the selected connection, including its enabled Custom Body. The default connection uses its saved settings too.';
       connection.parentElement.insertAdjacentElement('afterend', reasoningInfo);
+      const forceBudgetLabel = document.createElement('label');
+      forceBudgetLabel.style.cssText = 'display:flex;align-items:center;gap:6px;font:inherit;font-size:12px;';
+      const forceBudget = document.createElement('input');
+      forceBudget.type = 'checkbox'; forceBudget.className = 'stp-force-thinking-budget';
+      forceBudget.checked = forceThinkingBudgetOne;
+      forceBudgetLabel.append(forceBudget, document.createTextNode('Always use thinking_token_budget: 1'));
+      forceBudgetLabel.title = 'Overrides saved Reasoning/CoT and Custom Body settings for tag suggestions only.';
+      reasoningInfo.insertAdjacentElement('afterend', forceBudgetLabel);
+      const updateReasoningInfo = () => {
+        reasoningInfo.textContent = forceBudget.checked
+          ? 'Tag suggestions use thinking_token_budget: 1 instead of saved reasoning and Custom Body settings.'
+          : 'Reasoning follows the selected connection, including its enabled Custom Body.';
+      };
+      updateReasoningInfo();
+      forceBudget.addEventListener('change', async () => {
+        forceThinkingBudgetOne = forceBudget.checked; updateReasoningInfo();
+        const value = forceThinkingBudgetOne;
+        try { localStorage.setItem(localKey(forceBudgetSetting), JSON.stringify(value)); } catch {}
+        try {
+          forceBudgetWrite = forceBudgetWrite.catch(() => {}).then(() => ctx.settings.set(forceBudgetSetting, value));
+          await forceBudgetWrite;
+        }
+        catch { if (!closed) progress.textContent = 'This choice is saved on this device, but could not be saved to your account.'; }
+      });
       const apply = modal.root.querySelector('[data-apply]'), all = modal.root.querySelector('[data-select-all]'), none = modal.root.querySelector('[data-select-none]');
       const selected = new Set; let suggestions = [], running = false, closed = false, request = null;
       for (const category of categories.filter(category => !isMainSuggestionCategory(category))) { const option = document.createElement('option'); option.value = category.id; option.textContent = category.name; scope.append(option); }
@@ -1480,7 +1511,7 @@ function setup(ctx) {
         if ([...connection.options].some(option => option.value === preferred)) connection.value = preferred;
       }).catch(error => { if (!closed) progress.textContent = error.message; });
       const run = async () => {
-        if (running) return; running = true; analyze.disabled = connection.disabled = scope.disabled = true; selected.clear(); suggestions = []; draw();
+        if (running) return; running = true; analyze.disabled = connection.disabled = scope.disabled = forceBudget.disabled = true; selected.clear(); suggestions = []; draw();
         progress.textContent = 'Reading card and suggesting tags...';
         try {
           ensure(id);
@@ -1489,14 +1520,14 @@ function setup(ctx) {
           const delay = Math.max(0, 2300 - (Date.now() - lastEditorEdit)); if (delay) await waitSuggestion(delay);
           ensure(id); if (closed) return;
           try { localStorage.setItem(localKey('suggestionConnection'), connection.value); } catch {}
-          request = suggestionRequest('suggest', { characterId: id, categoryId: scope.value, connectionId: connection.value, categories: categories.map(category => ({ id: category.id, name: category.name, tags: [...category.tags] })) });
+          request = suggestionRequest('suggest', { characterId: id, categoryId: scope.value, connectionId: connection.value, forceThinkingBudgetOne: forceBudget.checked, categories: categories.map(category => ({ id: category.id, name: category.name, tags: [...category.tags] })) });
           const response = await request; ensure(id); if (closed) return;
           if (response.characterId !== id) throw new Error('Suggestions belong to another character.');
           const assigned = new Set(assignedTags(input).map(folded));
           suggestions = response.suggestions.filter(item => !assigned.has(folded(item.tag)) && categories.some(category => category.id === item.categoryId && !isMainSuggestionCategory(category)) && (!scope.value || item.categoryId === scope.value));
           progress.textContent = suggestions.length ? 'Select one or more tags. Nothing is applied until you click Apply selected.' : 'No additional supported tags found.';
         } catch (error) { if (!closed) progress.textContent = error.message; }
-        finally { running = false; if (!closed) { analyze.disabled = connection.disabled = scope.disabled = false; draw(); } }
+        finally { running = false; if (!closed) { analyze.disabled = connection.disabled = scope.disabled = forceBudget.disabled = false; draw(); } }
       };
       scope.addEventListener('change', () => { if (!running) { suggestions = []; selected.clear(); draw(); progress.textContent = 'Click Suggest tags for ' + (scope.options[scope.selectedIndex]?.textContent || 'the selected category') + '.'; } });
       analyze.addEventListener('click', () => void run());

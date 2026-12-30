@@ -23,17 +23,18 @@ test('model output uses canonical existing tags, refuses unknown categories, and
  assert.throws(()=>model.parseTagSuggestions('not JSON',categories),/valid tag suggestions/);
 });
 
-async function harness({hold=false,failSettings=false,holdConnections=false,outputSuggestions=suggestions}={}){
+async function harness({hold=false,failSettings=false,holdConnections=false,outputSuggestions=suggestions,savedForceBudget=false}={}){
  const {document,window}=parseHTML('<html><body><span data-spindle-mount="character_editor_tab" data-spindle-scope="character-editor:a:tab"></span><div id="tag-list"><div id="add-row"><input type="text" placeholder="Add tag..."><button type="button">+</button></div></div></body></html>');
  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{get(){return this.querySelector('option[selected]')?.value??this.querySelector('option')?.value??'';},set(value){for(const option of this.querySelectorAll('option'))option.toggleAttribute('selected',option.value===value);}});
  Object.defineProperty(window.HTMLSelectElement.prototype,'options',{get(){return [...this.querySelectorAll('option')];},configurable:true});
  let editorId='a',frontendHandler,backendHandler,release,releaseConnections,generateCalls=0;
  const cards={a:{id:'a',name:'Same name',tags:['Ex-Friend'],description:'Card A',scenario:'Conflict',alternate_greetings:['Chosen family'],creator_notes:'Notes A'},b:{id:'b',name:'Same name',tags:[],creator_notes:'Notes B'}};
  const settings=new Map([['tags:categories',structuredClone(categories)],['tags:order',['Ex-Friend','Angst']]]),messages=[],modalHandles=[],modelRequests=[];
+ settings.set('suggestions:forceThinkingBudgetOne',savedForceBudget);
  const input=document.querySelector('input'),list=document.querySelector('#tag-list'),addRow=document.querySelector('#add-row');
  const chips=()=>{for(const chip of list.querySelectorAll('.native-chip'))chip.remove();for(const tag of cards[editorId].tags){const chip=document.createElement('span');chip.className='native-chip';chip.append(document.createTextNode(tag));const remove=document.createElement('button');remove.type='button';remove.onclick=()=>{cards[editorId].tags=cards[editorId].tags.filter(t=>t!==tag);chips();};chip.append(remove);list.insertBefore(chip,addRow);}};chips();
  input.nextElementSibling.onclick=()=>{const value=input.value.trim();if(value&&!cards[editorId].tags.includes(value))cards[editorId].tags.push(value);input.value='';chips();};
- const api={onFrontendMessage(fn){backendHandler=fn;},sendToFrontend(message,user,session){messages.push({message,user,session});frontendHandler?.(message);},characters:{get:async(id,user)=>user==='user'?structuredClone(cards[id]):null},connections:{list:async()=>{if(holdConnections)await new Promise(resolve=>{releaseConnections=resolve;});return [{id:'model',name:'My model',model:'test',api_key:'never-return'}];},get:async id=>id==='model'?{id}:null},generate:{quiet:async request=>{generateCalls++;modelRequests.push(request);if(hold)await new Promise(resolve=>{release=resolve;});assert.equal(request.userId,'user');assert.equal(request.reasoning.source,'inherit');assert.equal(request.parameters.max_tokens,2000);return {content:JSON.stringify({suggestions:outputSuggestions})};}}};
+ const api={onFrontendMessage(fn){backendHandler=fn;},sendToFrontend(message,user,session){messages.push({message,user,session});frontendHandler?.(message);},characters:{get:async(id,user)=>user==='user'?structuredClone(cards[id]):null},connections:{list:async()=>{if(holdConnections)await new Promise(resolve=>{releaseConnections=resolve;});return [{id:'model',name:'My model',model:'test',api_key:'never-return'}];},get:async id=>id==='model'?{id}:null},generate:{quiet:async request=>{generateCalls++;modelRequests.push(request);if(hold)await new Promise(resolve=>{release=resolve;});assert.equal(request.userId,'user');assert.equal(request.reasoning.source,request.parameters.thinking_token_budget===1?'custom':'inherit');assert.equal(request.parameters.max_tokens,2000);return {content:JSON.stringify({suggestions:outputSuggestions})};}}};
  model.registerTagSuggestions(api);
  const ctx={dom:{addStyle:()=>()=>{},inject(target,html,position){const wrapper=document.createElement('div');wrapper.dataset.spindleExt='shared_tag_picker';wrapper.innerHTML=html;target.insertAdjacentElement(position,wrapper);return wrapper;},uninject:e=>e.remove()},ui:{characterEditor:{getState:()=>({open:true,characterId:editorId})},showModal(){const root=document.createElement('div');document.body.append(root);const handlers=[];const modal={root,onDismiss:fn=>handlers.push(fn),dismiss(){root.remove();handlers.forEach(fn=>fn());}};modalHandles.push(modal);return modal;}},settings:{get:async key=>settings.get(key),set:async(key,value)=>{if(failSettings)throw Error('offline');settings.set(key,structuredClone(value));}},events:{on:()=>()=>{}},onBackendMessage(fn){frontendHandler=fn;return()=>{};},sendToBackend:message=>backendHandler(message,'user','session-a')};
  const context={document,window,console,ctx,URL,queueMicrotask,setTimeout,clearTimeout,Event:window.Event,Node:window.Node,HTMLElement:window.HTMLElement,HTMLDivElement:window.HTMLDivElement,HTMLButtonElement:window.HTMLButtonElement,HTMLInputElement:window.HTMLInputElement,CustomEvent:window.CustomEvent,localStorage:{getItem:()=>null,setItem(){}},MutationObserver:class{observe(){}disconnect(){}},fetch:async path=>{let value;if(path==='/api/v1/characters/tags'){const counts=new Map();for(const card of Object.values(cards))for(const tag of card.tags)counts.set(tag,(counts.get(tag)||0)+1);value=[...counts].map(([tag,count])=>({tag,count}));}else if(path.startsWith('/api/v1/characters?'))value={data:Object.values(cards),total:2};else value=structuredClone(cards[path.split('/').at(-1)]);return {ok:true,json:async()=>value};}};
@@ -56,6 +57,40 @@ test('suggestions are reviewable, multi-select applies only chosen tags and upda
  assert.equal(JSON.stringify(h.messages).includes('never-return'),false);
  }finally{h.close();}
 });
+test('budget-one option is saved and overrides reasoning for explicit and default connections',async()=>{
+ const h=await harness();try{
+  h.click(h.document.querySelector('.stp-suggest-tags'));
+  await h.until(()=>h.document.querySelector('.stp-suggestion-connection option[value="model"]'));
+  const connection=h.document.querySelector('.stp-suggestion-connection'),toggle=h.document.querySelector('.stp-force-thinking-budget');
+  assert.equal(toggle.checked,false);
+  toggle.checked=true;toggle.dispatchEvent(new toggle.ownerDocument.defaultView.Event('change',{bubbles:true}));
+  await h.until(()=>h.settings.get('suggestions:forceThinkingBudgetOne')===true);
+  connection.value='model';h.click(h.document.querySelector('[data-analyze]'));
+  await h.until(()=>h.document.querySelectorAll('.stp-suggestion-row').length===2);
+  assert.equal(h.modelRequests[0].connection_id,'model');
+  assert.equal(h.modelRequests[0].parameters.thinking_token_budget,1);
+  assert.deepEqual(structuredClone(h.modelRequests[0].reasoning),{source:'custom',apiReasoning:true,effort:'auto'});
+  connection.value='';h.click(h.document.querySelector('[data-analyze]'));
+  await h.until(()=>h.generateCalls()===2);
+  assert.equal(h.modelRequests[1].connection_id,undefined);
+  assert.equal(h.modelRequests[1].parameters.thinking_token_budget,1);
+  await h.until(()=>!h.document.querySelector('[data-analyze]').disabled);
+  toggle.checked=false;toggle.dispatchEvent(new toggle.ownerDocument.defaultView.Event('change',{bubbles:true}));
+  h.click(h.document.querySelector('[data-analyze]'));await h.until(()=>h.generateCalls()===3);
+  assert.equal(h.modelRequests[2].parameters.thinking_token_budget,undefined);
+  assert.deepEqual(structuredClone(h.modelRequests[2].reasoning),{source:'inherit'});
+  await h.until(()=>h.settings.get('suggestions:forceThinkingBudgetOne')===false);
+ }finally{h.close();}
+});
+
+test('a fresh extension session restores the saved budget-one preference',async()=>{
+ const h=await harness({savedForceBudget:true});try{
+  await h.open();await h.until(()=>h.generateCalls()===1);
+  assert.equal(h.document.querySelector('.stp-force-thinking-budget').checked,true);
+  assert.equal(h.modelRequests[0].parameters.thinking_token_budget,1);
+ }finally{h.close();}
+});
+
 test('clear tags removes only this card tags and retains shared categories',async()=>{
  const h=await harness();try{h.cards.b.tags=['Angst'];h.click(h.document.querySelector('.stp-clear-card-tags'));await h.until(()=>h.document.querySelector('.stp-suggestion-status').textContent==='Card tags cleared.');assert.deepEqual(h.cards.a.tags,[]);assert.deepEqual(h.cards.b.tags,['Angst']);assert.ok(h.settings.get('tags:categories').find(c=>c.id==='relation').tags.includes('Ex-Friend'));}finally{h.close();}
 });

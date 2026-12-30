@@ -1,5 +1,9 @@
 # Shared Tag Picker
 
+## v2.6.3 — optional fixed thinking budget
+
+Enable **Always use thinking_token_budget: 1** in Suggest Tags to send `{"thinking_token_budget":1}` for every tag-suggestion request. The option is saved in extension settings with a local backup. It works with both an explicitly selected connection and the default connection. Enabled mode uses request-level custom reasoning so saved Reasoning/CoT switches or a saved Custom Body cannot remove or replace the budget. Disabling the option restores normal connection/global reasoning inheritance.
+
 ## v2.6.2 — honor the connection's reasoning settings
 
 Suggest Tags now inherits Lumiverse's saved Reasoning/CoT settings for the selected model connection, including API Reasoning, Reasoning Effort and enabled Custom Body fields such as `{"thinking_token_budget":1}`. Connections without a saved reasoning binding use the global reasoning settings. The extension no longer forces reasoning off. Configure these values in Lumiverse's Reasoning panel and save them to the connection you select for suggestions; there is no separate copy of those settings to maintain in the extension.

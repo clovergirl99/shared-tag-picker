@@ -527,6 +527,8 @@ function createMessageNotes(ctx, { fetchDetail = id => fetchJson(`/api/v1/charac
       details.addEventListener('toggle', record.onToggle);
       wrapper.addEventListener('click', record.onClick);
       records.set(root, record);
+      if (getComputedStyle(root).getPropertyValue('--ag-display-notes-default-open').trim() === '1')
+        details.open = true;
     }
   };
   const invalidate = id => {

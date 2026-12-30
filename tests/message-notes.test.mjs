@@ -4,10 +4,10 @@ import { setImmediate as tick } from 'node:timers/promises';
 import { parseHTML } from 'linkedom';
 import { createMessageNotes } from '../frontend.js';
 
-function harness(fetchDetail, { enabled = true, id = 'a', explicitId = '' } = {}) {
+function harness(fetchDetail, { enabled = true, defaultOpen = false, id = 'a', explicitId = '' } = {}) {
   const { document, window } = parseHTML(`<html><body><article data-component="BubbleMessage" data-part="character" ${explicitId ? `data-character-id="${explicitId}"` : ''}><div class="_headerLeft_test"><div class="_metaWrap_test"></div></div></article></body></html>`);
   globalThis.document = document;
-  globalThis.getComputedStyle = () => ({ getPropertyValue: () => enabled ? '1' : '' });
+  globalThis.getComputedStyle = () => ({ getPropertyValue: key => (key === '--ag-display-notes-enabled' ? enabled : defaultOpen) ? '1' : '' });
   const active = { characterId: id };
   let injections = 0;
   const api = createMessageNotes({ getActiveChat: () => active, dom: {
@@ -61,4 +61,9 @@ test('explicit character IDs win over active character and wrong-ID payloads nev
 test('character edits invalidate cached descriptions while keeping disclosure open',async()=>{
   let text='Before';const h=harness(async id=>({id,extensions:{shared_tag_picker:{card_description:text}}}));
   try{h.api.scan();await h.open();assert.equal(h.body(),'Before');text='After';h.api.invalidate('a');await tick();await tick();assert.equal(h.body(),'After');assert.equal(h.details().open,true);}finally{h.api.dispose();}
+});
+
+test('themes can request notes initially expanded while preserving user collapse', async()=>{
+  const h=harness(async id=>({id,creator_notes:'Notes'}),{defaultOpen:true});
+  try{h.api.scan();assert.equal(h.details().open,true);await h.open();assert.equal(h.body(),'Notes');h.close();h.api.scan();assert.equal(h.details().open,false);assert.equal(h.injections(),1);}finally{h.api.dispose();}
 });

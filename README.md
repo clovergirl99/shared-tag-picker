@@ -1,5 +1,10 @@
 # Shared Tag Picker
 
+## v2.6.5 — theme-controlled initial notes state
+
+A theme can also set `--ag-display-notes-default-open: 1` to start each newly mounted message’s notes disclosure expanded. Users can still collapse it; ordinary rescans preserve their choice. Themes without the flag keep notes closed initially.
+
+
 ## v2.6.4 — optional collapsible message notes
 
 Themes can set `--ag-display-notes-enabled: 1` on character Bubble messages to show an inline **Creator notes** disclosure beside the avatar. It reads the character’s custom Card description first, then falls back to Creator Notes, using the same plain-text preview as library cards. Notes load on first expansion, stay out of chat prompts, and use a native collapsible section on both desktop and mobile. No popup, polling, character-name matching, or changes to other themes.

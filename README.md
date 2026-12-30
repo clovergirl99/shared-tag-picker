@@ -1,5 +1,10 @@
 # Shared Tag Picker
 
+## v2.6.6 — book-style synopsis label
+
+The opt-in message disclosure is now labelled **Synopsis**. It still reads the saved Card description with the same Creator Notes fallback; no stored text changes.
+
+
 ## v2.6.5 — theme-controlled initial notes state
 
 A theme can also set `--ag-display-notes-default-open: 1` to start each newly mounted message’s notes disclosure expanded. Users can still collapse it; ordinary rescans preserve their choice. Themes without the flag keep notes closed initially.

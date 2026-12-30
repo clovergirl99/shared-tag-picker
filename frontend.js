@@ -519,7 +519,7 @@ function createMessageNotes(ctx, { fetchDetail = id => fetchJson(`/api/v1/charac
       const id = identify(root);
       const meta = root.querySelector('[class*="_headerLeft_"] > [class*="_metaWrap_"]');
       if (!id || !meta) continue;
-      const wrapper = ctx.dom.inject(meta, '<details class="stp-message-notes"><summary>Creator notes</summary><div class="stp-message-notes-body" role="region" aria-label="Creator notes"></div></details>', 'beforeend');
+      const wrapper = ctx.dom.inject(meta, '<details class="stp-message-notes"><summary>Synopsis</summary><div class="stp-message-notes-body" role="region" aria-label="Character synopsis"></div></details>', 'beforeend');
       wrapper.classList.add('stp-message-notes-host');
       const details = wrapper.querySelector('details'), body = wrapper.querySelector('.stp-message-notes-body');
       const record = { root, id, wrapper, details, body, onToggle: null, onClick: event => event.stopPropagation() };

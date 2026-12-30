@@ -29,6 +29,7 @@ test('opt-in only, deduplicated scans, custom description, lazy fetch and no dia
   try {
     for(let i=0;i<200;i++) h.api.scan();
     assert.equal(h.injections(),1); assert.equal(calls,0);
+    assert.equal(h.details().querySelector('summary').textContent,'Synopsis');
     await h.open(); assert.equal(calls,1); assert.equal(h.body(),'Custom\n\nSecond paragraph');
     h.close(); await h.open(); assert.equal(calls,1);
     assert.equal(h.document.querySelector('dialog'),null);

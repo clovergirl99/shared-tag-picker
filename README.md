@@ -1,5 +1,10 @@
 # Shared Tag Picker
 
+## v2.6.4 — optional collapsible message notes
+
+Themes can set `--ag-display-notes-enabled: 1` on character Bubble messages to show an inline **Creator notes** disclosure beside the avatar. It reads the character’s custom Card description first, then falls back to Creator Notes, using the same plain-text preview as library cards. Notes load on first expansion, stay out of chat prompts, and use a native collapsible section on both desktop and mobile. No popup, polling, character-name matching, or changes to other themes.
+
+
 ## v2.6.3 — optional fixed thinking budget
 
 Enable **Always use thinking_token_budget: 1** in Suggest Tags to send `{"thinking_token_budget":1}` for every tag-suggestion request. The option is saved in extension settings with a local backup. It works with both an explicitly selected connection and the default connection. Enabled mode uses request-level custom reasoning so saved Reasoning/CoT switches or a saved Custom Body cannot remove or replace the budget. Disabling the option restores normal connection/global reasoning inheritance.

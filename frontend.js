@@ -467,11 +467,86 @@ async function fetchAllCharacters() {
       return result;
   }
 }
+
+// Optional theme integration. No polling, modal dialogs, name-based matching,
+// writes to character data, or changes to messages sent to the model.
+function createMessageNotes(ctx, { fetchDetail = id => fetchJson(`/api/v1/characters/${encodeURIComponent(id)}`) } = {}) {
+  const records = new Map();
+  const cache = new Map();
+  let stopped = false;
+  let revision = 0;
+  const activeCharacter = () => ctx.getActiveChat?.()?.characterId || null;
+  const identify = root => root.dataset.characterId || activeCharacter();
+  const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+  const remove = record => {
+    record.details.removeEventListener('toggle', record.onToggle);
+    record.wrapper.removeEventListener('click', record.onClick);
+    ctx.dom.uninject(record.wrapper);
+  };
+  const detail = id => {
+    if (cache.has(id)) return cache.get(id);
+    const request = Promise.resolve().then(() => fetchDetail(id)).then(value => {
+      if (value?.id !== id) throw new Error('Character identity changed');
+      return value;
+    }).catch(error => { if (cache.get(id) === request) cache.delete(id); throw error; });
+    cache.set(id, request);
+    if (cache.size > 32) cache.delete(cache.keys().next().value);
+    return request;
+  };
+  const load = async record => {
+    if (!record.details.open || stopped) return;
+    const version = revision;
+    write(record.body, 'Loading creator notes…');
+    try {
+      const value = await detail(record.id);
+      if (stopped || version !== revision || !record.wrapper.isConnected || identify(record.root) !== record.id) return;
+      write(record.body, creatorNotesPlainText(cardDescriptionValue(value) || '') || 'No creator notes.');
+    } catch {
+      if (!stopped && version === revision && record.wrapper.isConnected)
+        write(record.body, 'Could not load creator notes. Close and reopen to retry.');
+    }
+  };
+  const scan = () => {
+    if (stopped) return;
+    for (const [root, record] of records) {
+      if (!root.isConnected || !record.wrapper.isConnected || identify(root) !== record.id ||
+          getComputedStyle(root).getPropertyValue('--ag-display-notes-enabled').trim() !== '1') {
+        remove(record); records.delete(root);
+      }
+    }
+    for (const root of document.querySelectorAll('[data-component="BubbleMessage"]:is([data-part="character"],[data-part="streaming"])')) {
+      if (records.has(root) || getComputedStyle(root).getPropertyValue('--ag-display-notes-enabled').trim() !== '1') continue;
+      const id = identify(root);
+      const meta = root.querySelector('[class*="_headerLeft_"] > [class*="_metaWrap_"]');
+      if (!id || !meta) continue;
+      const wrapper = ctx.dom.inject(meta, '<details class="stp-message-notes"><summary>Creator notes</summary><div class="stp-message-notes-body" role="region" aria-label="Creator notes"></div></details>', 'beforeend');
+      wrapper.classList.add('stp-message-notes-host');
+      const details = wrapper.querySelector('details'), body = wrapper.querySelector('.stp-message-notes-body');
+      const record = { root, id, wrapper, details, body, onToggle: null, onClick: event => event.stopPropagation() };
+      record.onToggle = () => { if (details.open) void load(record); };
+      details.addEventListener('toggle', record.onToggle);
+      wrapper.addEventListener('click', record.onClick);
+      records.set(root, record);
+    }
+  };
+  const invalidate = id => {
+    revision += 1;
+    if (id) cache.delete(id); else cache.clear();
+    for (const record of records.values()) {
+      if (identify(record.root) !== record.id) { write(record.body, ''); record.details.open = false; }
+      else if (record.details.open) void load(record);
+    }
+  };
+  return { scan, invalidate, dispose() { stopped = true; revision += 1; for (const record of records.values()) remove(record); records.clear(); cache.clear(); } };
+}
+
 function setup(ctx) {
   const pickers = new Map;
   const cardInjections = new Map;
   const libraries = new Map;
   const disposers = [ctx.dom.addStyle(CSS)];
+  const messageNotes = createMessageNotes(ctx);
+  disposers.push(() => messageNotes.dispose());
   const mobileLibraryMedia = window.matchMedia?.('(max-width: 600px)');
   const onLibraryViewport = () => { for (const library of libraries.values()) library.render(); };
   mobileLibraryMedia?.addEventListener('change', onLibraryViewport);
@@ -1310,6 +1385,7 @@ function setup(ctx) {
             loadCharacterDetail(complete);
           }
           updateInjectedCreatorNotes(complete);
+          messageNotes.invalidate(id);
         }
       } catch (error) {
         if (active() && version === sequence) status.textContent = 'Could not save. Click Save to retry. ' + (error?.message || error);
@@ -1954,6 +2030,7 @@ function setup(ctx) {
   const scan = () => {
     scanQueued = false;
     mountCardDescriptionField();
+    messageNotes.scan();
     for (const [input, control] of [...suggestionControls]) if (!input.isConnected || !control.wrapper.isConnected) control.destroy();
     for (const [input, controller] of [...pickers])
       if (!input.isConnected || !controller.wrapper.isConnected)
@@ -1996,6 +2073,8 @@ function setup(ctx) {
   disposers.push(() => document.removeEventListener('click', onIkarusReload, true));
   for (const event of ["CHARACTER_CREATED", "CHARACTER_EDITED", "CHARACTER_DELETED", "CHARACTER_DUPLICATED", "CHARACTER_LIBRARY_CHANGED", "CHAT_SWITCHED"])
     disposers.push(ctx.events.on(event, () => {
+      messageNotes.invalidate();
+      queueScan();
       if (suppressLibraryReload)
         return;
       lastLoaded = 0;
@@ -2022,6 +2101,7 @@ function setup(ctx) {
   };
 }
 export {
-  setup
+  setup,
+  createMessageNotes
 };
 

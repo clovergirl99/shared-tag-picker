@@ -38,7 +38,7 @@ async function harness({hold=false,failSettings=false,holdConnections=false,outp
  model.registerTagSuggestions(api);
  const ctx={dom:{addStyle:()=>()=>{},inject(target,html,position){const wrapper=document.createElement('div');wrapper.dataset.spindleExt='shared_tag_picker';wrapper.innerHTML=html;target.insertAdjacentElement(position,wrapper);return wrapper;},uninject:e=>e.remove()},ui:{characterEditor:{getState:()=>({open:true,characterId:editorId})},showModal(){const root=document.createElement('div');document.body.append(root);const handlers=[];const modal={root,onDismiss:fn=>handlers.push(fn),dismiss(){root.remove();handlers.forEach(fn=>fn());}};modalHandles.push(modal);return modal;}},settings:{get:async key=>settings.get(key),set:async(key,value)=>{if(failSettings)throw Error('offline');settings.set(key,structuredClone(value));}},events:{on:()=>()=>{}},onBackendMessage(fn){frontendHandler=fn;return()=>{};},sendToBackend:message=>backendHandler(message,'user','session-a')};
  const context={document,window,console,ctx,URL,queueMicrotask,setTimeout,clearTimeout,Event:window.Event,Node:window.Node,HTMLElement:window.HTMLElement,HTMLDivElement:window.HTMLDivElement,HTMLButtonElement:window.HTMLButtonElement,HTMLInputElement:window.HTMLInputElement,CustomEvent:window.CustomEvent,localStorage:{getItem:()=>null,setItem(){}},MutationObserver:class{observe(){}disconnect(){}},fetch:async path=>{let value;if(path==='/api/v1/characters/tags'){const counts=new Map();for(const card of Object.values(cards))for(const tag of card.tags)counts.set(tag,(counts.get(tag)||0)+1);value=[...counts].map(([tag,count])=>({tag,count}));}else if(path.startsWith('/api/v1/characters?'))value={data:Object.values(cards),total:2};else value=structuredClone(cards[path.split('/').at(-1)]);return {ok:true,json:async()=>value};}};
- const destroy=runInNewContext(frontend.replace(/export\s*\{\s*setup\s*\};?\s*$/,'')+'\nsetup(ctx);',context);
+ const destroy=runInNewContext(frontend.replace(/export\s*\{\s*setup(?:\s*,\s*createMessageNotes)?\s*\};?\s*$/,'')+'\nsetup(ctx);',context);
  const until=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(resolve=>setTimeout(resolve,1));}throw Error('UI did not settle: '+document.querySelector('.stp-analysis-status')?.textContent);};
  await until(()=>document.querySelector('.stp-suggest-tags'));
  const click=element=>{assert.ok(element);element.dispatchEvent(new window.Event('click',{bubbles:true}));};
@@ -177,7 +177,7 @@ test('tag analysis starts before a slow connection list finishes loading',async(
  }finally{h.close();}
 });
 
-const editing=runInNewContext(frontend.replace(/export\s*\{\s*setup\s*\};?\s*$/,'')+'\n({prepareEditedSuggestions,reconcileCategories,flattenCategories,groupTagsByCategory})');
+const editing=runInNewContext(frontend.replace(/export\s*\{\s*setup(?:\s*,\s*createMessageNotes)?\s*\};?\s*$/,'')+'\n({prepareEditedSuggestions,reconcileCategories,flattenCategories,groupTagsByCategory})');
 test('edited tags reject duplicate selected names and unintended changes to shared existing categories',()=>{
  assert.throws(()=>editing.prepareEditedSuggestions([{tag:'Angst',categoryId:'relation'}],categories),/already belongs to Genre/);
  assert.throws(()=>editing.prepareEditedSuggestions([{tag:'New Label',categoryId:'genre'},{tag:'new label',categoryId:'genre'}],categories),/same name/);

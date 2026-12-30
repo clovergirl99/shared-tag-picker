@@ -48,7 +48,7 @@ async function harness(characters, html, detail = id => ({ ...characters.find(it
       events: { on(type, fn) { events.set(type, fn); return () => events.delete(type); } },
     },
   };
-  const source = frontend.replace(/export\s*\{\s*setup\s*\};?\s*$/, '');
+  const source = frontend.replace(/export\s*\{\s*setup(?:\s*,\s*createMessageNotes)?\s*\};?\s*$/, '');
   const destroy = runInNewContext(source + '\nsetup(ctx);', context);
   await settle();
   return {

@@ -1,5 +1,9 @@
 # Shared Tag Picker
 
+## v2.6.2 — honor the connection's reasoning settings
+
+Suggest Tags now inherits Lumiverse's saved Reasoning/CoT settings for the selected model connection, including API Reasoning, Reasoning Effort and enabled Custom Body fields such as `{"thinking_token_budget":1}`. Connections without a saved reasoning binding use the global reasoning settings. The extension no longer forces reasoning off. Configure these values in Lumiverse's Reasoning panel and save them to the connection you select for suggestions; there is no separate copy of those settings to maintain in the extension.
+
 ## v2.6.1 — visible paragraph breaks
 
 Creator Notes and custom Card description previews now render line breaks and blank paragraph lines instead of collapsing them into a single paragraph. Existing fonts, colors, card layout and preview limits remain in place.

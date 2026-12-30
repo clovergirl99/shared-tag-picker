@@ -107,7 +107,7 @@ function registerTagSuggestions(api) {
         const connectionId = typeof request.connectionId === 'string' ? request.connectionId : '';
         if (connectionId && !await api.connections.get(connectionId, userId)) throw new Error('That model connection is unavailable.');
         const result = await api.generate.quiet({ type: 'quiet', userId, connection_id: connectionId || undefined,
-          messages: tagAnalysisMessages(card, generationCategories), parameters: { max_tokens: 2000, temperature: 0.25 }, reasoning: { source: 'off' }, signal: controller.signal });
+          messages: tagAnalysisMessages(card, generationCategories), parameters: { max_tokens: 2000, temperature: 0.25 }, reasoning: { source: 'inherit' }, signal: controller.signal });
         if (controller.signal.aborted) return;
         const suggestions = parseTagSuggestions(result?.content, categories).filter(item => !categoryId || item.categoryId === categoryId);
         send({ ok: true, result: { characterId: card.id, suggestions } });
